@@ -19,6 +19,16 @@ Frontend options are fetched directly from `dt.entity.application`. The RUM
 filters events to that application (or includes all applications if you
 explicitly select **All frontends**).
 
+The page places quick filters to the left of the Sankey. Query limits can be
+edited in the sidebar: read data (GB), records, and result size (MB). Defaults
+are 500 GB, 1,000 records, and 1 MB. The record limit must be a whole number;
+all limits must be positive. Invalid values pause both queries until corrected.
+The result-size limit is a soft cap enforced by the query API. Sampling is off
+by default; enabling the switch reveals a sampling-rate selector with 1 in 10,
+100, 1,000, 10,000, or 100,000 options. The selected rate sets
+`defaultSamplingRatio` on both DQL requests immediately. Sampling can affect
+the representativeness of the journey counts.
+
 ## DQL queries
 
 The frontend selector is populated by this entity query; it does not scan RUM
@@ -67,8 +77,8 @@ The optional frontend filter is:
 The selected timeframe is passed through the `useDql` timeframe options rather
 than written as a `from:` clause. The journey query returns one row per session;
 the client orders collected steps by timestamp, groups identical paths, and
-selects the top 10 journeys. DQL's `maxResultRecords` is set to 10,000 for this
-query.
+selects the top 10 journeys. DQL's `maxResultRecords` is set by the editable
+record limit (1,000 by default).
 
 The ranked list shows the dominant path and the session totals for the top 10.
 The Sankey chart aggregates only those journeys, preserves loops with
@@ -78,10 +88,10 @@ shares in tooltips.
 The query collects each step with its `start_time`; the client sorts those
 records because DQL `collectArray` does not guarantee element order. Identical
 journey sequences are grouped client-side rather than relying on a DQL
-array-to-key conversion. The query returns at most 10,000 session records; the
-page warns when that cap is reached. DQL also caps one session's collected
-steps at 131,072. High-cardinality paths and very long sessions can therefore
-increase query and client memory use.
+array-to-key conversion. The query returns at most the configured number of
+session records; the page warns when that cap is reached. DQL also caps one
+session's collected steps at 131,072. High-cardinality paths and very long
+sessions can therefore increase query and client memory use.
 
 The project currently installs `@dynatrace/strato-components`, not
 `@dynatrace/strato-components-preview`. Its Sankey chart is exposed as the
