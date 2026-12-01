@@ -8,7 +8,11 @@ import {
   ProgressCircle,
 } from "@dynatrace/strato-components/content";
 import type { Timeframe, TimeValue } from "@dynatrace/strato-components/core";
-import { TimeframeSelector } from "@dynatrace/strato-components/filters";
+import {
+  FilterBar,
+  TimeframeSelector,
+} from "@dynatrace/strato-components/filters";
+import type { FilterItemValues } from "@dynatrace/strato-components/filters";
 import {
   FormField,
   Label,
@@ -52,30 +56,62 @@ const frontendsQuery = `fetch dt.entity.application
 const escapeDqlString = (value: string) =>
   value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 
-const buildJourneyQuery = (frontendId: string) => {
+const buildJourneyQuery = (
+  frontendId: string,
+  sessionId: string,
+  includeClickInteractions: boolean,
+) => {
   const frontendFilter =
     frontendId === allFrontends
       ? ""
       : `| filter frontend_id == "${escapeDqlString(frontendId)}"\n`;
+  const sessionFilter = sessionId.trim()
+    ? `| filter dt.rum.session.id == "${escapeDqlString(sessionId.trim())}"\n`
+    : "";
+  const actionInstanceField = sessionId.trim()
+    ? "step_action_instance_id = user_action.instance_id,\n    "
+    : "";
+  const actionInstanceRecordField = sessionId.trim()
+    ? ", step_action_instance_id"
+    : "";
+  const interactionCondition = includeClickInteractions
+    ? "characteristics.has_user_interaction == true"
+    : `characteristics.has_user_interaction == true and coalesce(interaction.type, "") != "click"`;
 
   return `fetch user.events
 | filter isNotNull(dt.rum.application.entity)
 | filter isNotNull(dt.rum.session.id)
-| fieldsAdd frontend_id = dt.rum.application.entity,
+${sessionFilter}| fieldsAdd ${actionInstanceField}frontend_id = dt.rum.application.entity,
     frontend = entityName(dt.rum.application.entity, type:"dt.entity.application"),
+    step_type_field = if(
+        characteristics.has_navigation == true or characteristics.has_page_summary == true,
+        "navigation.type",
+        else: if(characteristics.has_view_summary == true,
+            null,
+            else: if(characteristics.has_user_interaction == true,
+                "interaction.type",
+                else: null))),
+    step_type = if(
+        characteristics.has_navigation == true or characteristics.has_page_summary == true,
+        navigation.type,
+        else: if(characteristics.has_view_summary == true,
+            null,
+            else: if(characteristics.has_user_interaction == true,
+                interaction.type,
+                else: null))),
     step_name = if(
         characteristics.has_navigation == true or characteristics.has_page_summary == true,
         page.url.path,
         else: if(characteristics.has_view_summary == true,
             view.name,
-            else: if(characteristics.has_user_interaction == true,
+            else: if(${interactionCondition},
                 coalesce(ui_element.custom_name, ui_element.resolved_name, ui_element.name, interaction.name),
                 else: null)))
 ${frontendFilter}| filter isNotNull(step_name)
 | filter isNotNull(start_time)
 | sort frontend_id, dt.rum.session.id, start_time
 | summarize
-    steps = collectArray(record(start_time, step_name), maxLength: ${maxStepsPerSession}),
+    steps = collectArray(record(start_time, step_name, step_type_field, step_type${actionInstanceRecordField}), maxLength: ${maxStepsPerSession}),
     total_steps = count(),
     by: {frontend_id, frontend, session_id = dt.rum.session.id}`;
 };
@@ -121,8 +157,11 @@ const formatTimeframe = (timeframe: Timeframe) => {
 
 export const Sankey = () => {
   const [selectedFrontend, setSelectedFrontend] = useState(noFrontendSelected);
+  const [selectedSessionId, setSelectedSessionId] = useState("");
   const [timeframe, setTimeframe] = useState(createDefaultTimeframe);
   const [maxSteps, setMaxSteps] = useState(8);
+  const [includeClickInteractions, setIncludeClickInteractions] =
+    useState(false);
   const [queryLimitInputs, setQueryLimitInputs] = useState(
     defaultQueryLimitInputs,
   );
@@ -171,13 +210,19 @@ export const Sankey = () => {
   } = useDql<FrontendRecord>(
     {
       query: frontendsQuery,
+      ...timeframeOptions,
       ...queryLimits,
     },
     { enabled: queryLimits !== null },
   );
   const journeyQuery = useMemo(
-    () => buildJourneyQuery(selectedFrontend || allFrontends),
-    [selectedFrontend],
+    () =>
+      buildJourneyQuery(
+        selectedFrontend || allFrontends,
+        selectedSessionId,
+        includeClickInteractions,
+      ),
+    [includeClickInteractions, selectedFrontend, selectedSessionId],
   );
   const {
     data: sessionData,
@@ -196,13 +241,23 @@ export const Sankey = () => {
   );
 
   useEffect(() => {
-    logDqlQuery(frontendsQuery);
-  }, []);
+    logDqlQuery(frontendsQuery, timeframeOptions);
+  }, [timeframeOptions]);
   useEffect(() => {
     if (selectedFrontend !== noFrontendSelected) {
       logDqlQuery(journeyQuery, timeframeOptions);
     }
   }, [journeyQuery, selectedFrontend, timeframeOptions]);
+
+  const handleFilterBarChange = (values: FilterItemValues) => {
+    const frontend = values.frontend?.value;
+    if (frontend === null || typeof frontend === "string") {
+      setSelectedFrontend(frontend ?? noFrontendSelected);
+    }
+
+    const sessionId = values.sessionId?.value;
+    if (typeof sessionId === "string") setSelectedSessionId(sessionId);
+  };
 
   const frontendOptions = frontendData?.records ?? [];
   const sessionRecords =
@@ -270,6 +325,17 @@ export const Sankey = () => {
           <Paragraph>
             <strong>Sessions:</strong> {formatSessionCount(payload.value)}
           </Paragraph>
+          {edge?.eventTypes.map(({ field, value }) => (
+            <Paragraph key={`${field}:${value}`}>
+              <strong>Event type:</strong> {field} = {value}
+            </Paragraph>
+          ))}
+          {selectedSessionId.trim().length > 0 &&
+            edge?.userActionInstanceIds.map((instanceId) => (
+              <Paragraph key={instanceId}>
+                <strong>user_action.instance_id:</strong> {instanceId}
+              </Paragraph>
+            ))}
           <Paragraph>
             <strong>Of sessions reaching source:</strong>{" "}
             {formatPercentage(edge?.shareOfSource ?? 0)}
@@ -300,10 +366,27 @@ export const Sankey = () => {
   return (
     <Flex flexDirection="column" gap={16} padding={32}>
       <Heading level={2}>Customer Journeys</Heading>
-      <Paragraph>
-        Explore the most common complete journeys built from recorded RUM page,
-        view, and interaction steps.
-      </Paragraph>
+      <Flex flexDirection="row" alignItems="center" gap={8}>
+        <Paragraph>
+          Explore the most common complete journeys built from recorded RUM
+          page, view, and interaction steps.
+        </Paragraph>
+        <InformationOverlay
+          color="primary"
+          aria-label="How journey steps are built"
+        >
+          <InformationOverlay.Content>
+            Each event becomes at most one step. Navigation and page-summary
+            events use page.url.path; view-summary events use view.name; other
+            user interactions use the first available value from
+            ui_element.custom_name, ui_element.resolved_name, ui_element.name,
+            then interaction.name. Click interactions are omitted unless
+            Include click interactions is enabled. Events without a step name
+            or start time are omitted, and the remaining steps are ordered by
+            start time.
+          </InformationOverlay.Content>
+        </InformationOverlay>
+      </Flex>
 
       <div
         style={{
@@ -327,27 +410,6 @@ export const Sankey = () => {
               }}
             />
             <FormField>
-              <Label>Frontend</Label>
-              <Select
-                name="frontend-select"
-                value={selectedFrontend || null}
-                onChange={(value) =>
-                  setSelectedFrontend(value ?? noFrontendSelected)
-                }
-              >
-                <Select.Content>
-                  <Select.Option value={allFrontends}>
-                    All frontends
-                  </Select.Option>
-                  {frontendOptions.map(({ frontend_id, frontend }) => (
-                    <Select.Option key={frontend_id} value={frontend_id}>
-                      {frontend}
-                    </Select.Option>
-                  ))}
-                </Select.Content>
-              </Select>
-            </FormField>
-            <FormField>
               <Label>Maximum steps</Label>
               <Select
                 name="journey-step-limit"
@@ -368,6 +430,13 @@ export const Sankey = () => {
                 </Select.Content>
               </Select>
             </FormField>
+            <Switch
+              name="include-click-interactions"
+              value={includeClickInteractions}
+              onChange={setIncludeClickInteractions}
+            >
+              Include click interactions
+            </Switch>
             <Switch
               name="collapse-consecutive-duplicates"
               value={collapseConsecutiveDuplicates}
@@ -458,6 +527,39 @@ export const Sankey = () => {
 
         <main style={{ flex: "3 1 40rem", minWidth: 0 }}>
           <Flex flexDirection="column" gap={16}>
+            <FilterBar onFilterChange={handleFilterBarChange}>
+              <FilterBar.Item name="frontend" label="Frontend">
+                <Select
+                  name="frontend-select"
+                  value={selectedFrontend || null}
+                  onChange={(value) =>
+                    setSelectedFrontend(value ?? noFrontendSelected)
+                  }
+                  clearable
+                >
+                  <Select.Content>
+                    <Select.Filter />
+                    <Select.EmptyState>No matching frontends.</Select.EmptyState>
+                    <Select.Option value={allFrontends}>
+                      All frontends
+                    </Select.Option>
+                    {frontendOptions.map(({ frontend_id, frontend }) => (
+                      <Select.Option key={frontend_id} value={frontend_id}>
+                        {frontend}
+                      </Select.Option>
+                    ))}
+                  </Select.Content>
+                </Select>
+              </FilterBar.Item>
+              <FilterBar.Item name="sessionId" label="Session ID">
+                <TextInput
+                  name="session-id-filter"
+                  placeholder="Filter by session ID"
+                  value={selectedSessionId}
+                  onChange={setSelectedSessionId}
+                />
+              </FilterBar.Item>
+            </FilterBar>
             <Flex flexDirection="row" alignItems="center" gap={8}>
               <Paragraph>
                 Frontend: {selectedFrontendLabel} | Timeframe: {timeframeLabel} |
@@ -478,13 +580,29 @@ export const Sankey = () => {
               </InformationOverlay>
             </Flex>
             {dominantJourney && (
-              <Paragraph>
-                <strong>
-                  Most common ({formatSessionCount(dominantJourney.sessions)}{" "}
-                  {dominantJourney.sessions === 1 ? "session" : "sessions"}):
-                </strong>{" "}
-                {dominantJourney.steps.join(" -> ")}
-              </Paragraph>
+              <Flex flexDirection="row" alignItems="center" gap={8}>
+                <Paragraph>
+                  <strong>
+                    Most common ({formatSessionCount(dominantJourney.sessions)}{" "}
+                    {dominantJourney.sessions === 1 ? "session" : "sessions"}):
+                  </strong>{" "}
+                  {dominantJourney.steps.join(" -> ")}
+                </Paragraph>
+                <InformationOverlay
+                  color="primary"
+                  aria-label="How customer journeys are ranked"
+                >
+                  <InformationOverlay.Content>
+                    Each returned session contributes one journey. Its events
+                    are ordered by start time, then the consecutive-duplicate
+                    and maximum-step settings are applied. Sessions with the
+                    same ordered step names are grouped and counted. Journeys
+                    are ranked by session count, and the ten most frequent are
+                    shown. Ties use a deterministic step-path ordering. Query
+                    limits and sampling can affect which sessions are counted.
+                  </InformationOverlay.Content>
+                </InformationOverlay>
+              </Flex>
             )}
             {maxJourneyRecords !== undefined &&
               sessionRecords.length >= maxJourneyRecords && (

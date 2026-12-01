@@ -99,4 +99,90 @@ describe("transformCustomerJourneys", () => {
 
     assert.deepEqual(result.journeys[0].steps, ["/home", "/search"]);
   });
+
+  it("associates edge event types with the destination step and aggregates types", () => {
+    const rows: JourneySessionRecord[] = [
+      {
+        ...session("session-1", ["/home", "/details"]),
+        steps: [
+          {
+            start_time: 1,
+            step_name: "/home",
+            step_type_field: "navigation.type",
+            step_type: "load",
+          },
+          {
+            start_time: 2,
+            step_name: "/details",
+            step_type_field: "navigation.type",
+            step_type: "push",
+          },
+        ],
+      },
+      {
+        ...session("session-2", ["/home", "/details"]),
+        steps: [
+          {
+            start_time: 1,
+            step_name: "/home",
+            step_type_field: "navigation.type",
+            step_type: "load",
+          },
+          {
+            start_time: 2,
+            step_name: "/details",
+            step_type_field: "interaction.type",
+            step_type: "click",
+          },
+        ],
+      },
+    ];
+
+    const result = transformCustomerJourneys(rows, {
+      maxSteps: 8,
+      collapseConsecutiveDuplicates: false,
+    });
+
+    assert.deepEqual(result.edges[0].eventTypes, [
+      { field: "navigation.type", value: "push" },
+      { field: "interaction.type", value: "click" },
+    ]);
+  });
+
+  it("associates user action instance IDs with destination edges", () => {
+    const rows: JourneySessionRecord[] = [
+      {
+        ...session("session-1", ["/home", "/details"]),
+        steps: [
+          { start_time: 1, step_name: "/home" },
+          {
+            start_time: 2,
+            step_name: "/details",
+            step_action_instance_id: "action-1",
+          },
+        ],
+      },
+      {
+        ...session("session-2", ["/home", "/details"]),
+        steps: [
+          { start_time: 1, step_name: "/home" },
+          {
+            start_time: 2,
+            step_name: "/details",
+            step_action_instance_id: "action-2",
+          },
+        ],
+      },
+    ];
+
+    const result = transformCustomerJourneys(rows, {
+      maxSteps: 8,
+      collapseConsecutiveDuplicates: false,
+    });
+
+    assert.deepEqual(result.edges[0].userActionInstanceIds, [
+      "action-1",
+      "action-2",
+    ]);
+  });
 });
