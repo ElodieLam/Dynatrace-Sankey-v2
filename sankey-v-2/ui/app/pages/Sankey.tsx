@@ -31,6 +31,7 @@ import {
 const allFrontends = "all";
 const noFrontendSelected = "";
 const defaultQueryLimitInputs = {
+  scanLimitGBytes: "100",
   readDataGb: "500",
   recordLimit: "1000",
   resultSizeMb: "1",
@@ -60,6 +61,7 @@ const buildJourneyQuery = (
   sessionId: string,
   includeClickInteractions: boolean,
   sessionSamplingRatio: number,
+  scanLimitGBytes: number,
   maxSessionRecords: number,
 ) => {
   const frontendFilter =
@@ -79,14 +81,14 @@ const buildJourneyQuery = (
     ? "characteristics.has_user_interaction == true"
     : `characteristics.has_user_interaction == true and coalesce(interaction.type, "") != "click"`;
 
-  return `fetch user.sessions, samplingRatio: ${sessionSamplingRatio}
+  return `fetch user.sessions, scanLimitGBytes: ${scanLimitGBytes}, samplingRatio: ${sessionSamplingRatio}
 | filter isNotNull(dt.smartscape.frontend) and isNotNull(dt.rum.session.id)
 ${frontendFilter}${sessionFilter}| fields session_id = dt.rum.session.id
 | dedup session_id
 | sort session_id
 | limit ${maxSessionRecords}
 | join [
-    fetch user.events, samplingRatio: 1
+    fetch user.events, scanLimitGBytes: ${scanLimitGBytes}, samplingRatio: 1
     | filter isNotNull(dt.rum.application.entity)
     | filter isNotNull(dt.rum.session.id)
     | fieldsAdd ${actionInstanceField}frontend_id = dt.rum.application.entity,
@@ -185,6 +187,7 @@ export const Sankey = () => {
   const [samplingRatio, setSamplingRatio] = useState(10);
   const [collapseConsecutiveDuplicates, setCollapseConsecutiveDuplicates] =
     useState(false);
+  const scanLimitGBytes = parsePositiveNumber(queryLimitInputs.scanLimitGBytes);
 
   const queryLimits = useMemo(() => {
     const readDataGb = parsePositiveNumber(queryLimitInputs.readDataGb);
@@ -195,6 +198,7 @@ export const Sankey = () => {
 
     if (
       readDataGb === null ||
+      scanLimitGBytes === null ||
       recordLimit === null ||
       !Number.isSafeInteger(recordLimit) ||
       resultSizeBytes === null ||
@@ -210,7 +214,7 @@ export const Sankey = () => {
       maxResultBytes: resultSizeBytes,
       defaultSamplingRatio: 1,
     };
-  }, [queryLimitInputs]);
+  }, [queryLimitInputs, scanLimitGBytes]);
 
   const timeframeOptions = useMemo(
     () => ({
@@ -239,6 +243,7 @@ export const Sankey = () => {
         selectedSessionId,
         includeClickInteractions,
         samplingEnabled ? samplingRatio : 1,
+        scanLimitGBytes ?? 100,
         queryLimits?.maxResultRecords ?? 1,
       ),
     [
@@ -246,6 +251,7 @@ export const Sankey = () => {
       queryLimits?.maxResultRecords,
       samplingEnabled,
       samplingRatio,
+      scanLimitGBytes,
       selectedFrontend,
       selectedSessionId,
     ],
@@ -492,6 +498,19 @@ export const Sankey = () => {
             </Switch>
 
             <Heading level={3}>Query limits</Heading>
+            <FormField>
+              <Label>scanLimitGBytes (GB)</Label>
+              <TextInput
+                name="scan-limit-gbytes"
+                value={queryLimitInputs.scanLimitGBytes}
+                onChange={(value) =>
+                  setQueryLimitInputs((current) => ({
+                    ...current,
+                    scanLimitGBytes: value,
+                  }))
+                }
+              />
+            </FormField>
             <FormField>
               <Label>Read data limit (GB)</Label>
               <TextInput

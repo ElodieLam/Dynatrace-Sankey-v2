@@ -36,9 +36,13 @@ Leaving it blank includes all sessions for the selected frontend; entering an
 ID narrows the journey query to that session.
 
 The page places quick filters to the left of the Sankey. Query limits can be
-edited in the sidebar: read data (GB), records, and result size (MB). Defaults
-are 500 GB, 1,000 records, and 1 MB. The record limit must be a whole number;
-all limits must be positive. Invalid values pause the query until corrected.
+edited in the sidebar: `scanLimitGBytes` (GB), read data (GB), records, and
+result size (MB). Defaults are 100 GB for `scanLimitGBytes`, 500 GB for
+**Read data limit**, 1,000 records, and 1 MB result size. The record limit must
+be a whole number; all limits must be positive. Invalid values pause the query
+until corrected.
+`scanLimitGBytes` is emitted in each DQL `fetch`; **Read data limit** remains
+the request-level default scan cap.
 The result-size limit is a soft cap enforced by the query API. Sampling is off
 by default; enabling the switch reveals a sampling-rate selector with 1 in 10,
 100, 1,000, or 10,000 options. The selected rate is applied to the
@@ -65,7 +69,7 @@ before the join. The example uses a 1-in-10 session sampling ratio and a
 1,000-session selection limit:
 
 ```dql
-fetch user.sessions, samplingRatio: 10
+fetch user.sessions, scanLimitGBytes: 100, samplingRatio: 10
 | filter isNotNull(dt.smartscape.frontend) and isNotNull(dt.rum.session.id)
 | filter dt.smartscape.frontend == array(toSmartscapeId("<selected frontend ID>"))
 | filter dt.rum.session.id == "<entered session ID>"
@@ -74,7 +78,7 @@ fetch user.sessions, samplingRatio: 10
 | sort session_id
 | limit 1000
 | join [
-    fetch user.events, samplingRatio: 1
+    fetch user.events, scanLimitGBytes: 100, samplingRatio: 1
     | filter isNotNull(dt.rum.application.entity)
     | filter isNotNull(dt.rum.session.id)
     | fieldsAdd frontend_id = dt.rum.application.entity,
