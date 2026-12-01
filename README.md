@@ -10,7 +10,8 @@ complete customer journeys from RUM `user.sessions` and `user.events`. The
 frontend selector starts empty; select a frontend before loading journeys unless
 you enter a Session ID. Choose **All Frontends** explicitly to analyze them
 together. Search the frontend dropdown to find an application by name. Changing
-the frontend or timeframe recalculates the journeys. Journeys use recorded page paths, view
+the frontend or timeframe recalculates journeys automatically. Journeys use
+recorded page paths, view
 names, and UI interaction names, ordered by `start_time`. Click interactions
 (`interaction.type == "click"`) are excluded by default; enable **Include click
 interactions** at the top of the left sidebar to include them alongside the
@@ -18,9 +19,11 @@ other steps.
 The left facet sidebar filters by Experience Score Band, Has Errors, and session
 Duration. Duration defaults to a range of `0s` through `1000h`; supported units
 are `ns`, `ms`, `s`, `m`, `h`, `d`, and `w`. The minimum cannot exceed the
-maximum; invalid ranges pause the session query. Multiple selections within a
-facet group are combined with OR; active groups and the duration range are
-combined with AND. Filter changes immediately rerun the session selection.
+maximum; invalid ranges pause the next session query. Multiple selections
+within a facet group are combined with OR; active groups and the duration range
+are combined with AND. Changes to query filters are staged until **Apply**
+appears and is clicked, or you press **Ctrl+Enter**. Frontend and timeframe
+changes apply immediately without the button.
 The default path cap is 8 steps; set **Maximum steps** below the sidebar toggles.
 Consecutive duplicates are preserved unless **Collapse consecutive duplicate
 steps** is enabled.
@@ -37,7 +40,12 @@ frontend is selected, one DQL query fetches matching `user.sessions` first,
 then joins `user.events` by session ID. Without a Session ID, the selected
 frontend is filtered through `dt.smartscape.frontend` and active sidebar filters
 are applied. **All frontends** includes sessions from every application. The
-frontend list is re-queried whenever the timeframe changes.
+frontend list is re-queried whenever the timeframe changes. Journey queries
+run automatically when the frontend or timeframe changes; other query-filter
+changes are staged until **Apply** is clicked. This applies the Session ID,
+sidebar facets, click-interaction setting, sampling, and query limits. Changes
+to the maximum-step and duplicate-collapse display options are reflected
+immediately without fetching data.
 
 The chart filter bar also accepts an optional exact `dt.rum.session.id`.
 Leaving it blank includes sessions for the selected frontend. Entering an ID

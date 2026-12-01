@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { useDql } from "@dynatrace-sdk/react-hooks";
 import { _SankeyChart as SankeyChart } from "@dynatrace/strato-components/charts";
@@ -56,6 +62,34 @@ const parsePositiveNumber = (value: string) => {
 
   const parsed = Number(normalized);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+};
+
+const getQueryLimits = (inputs: typeof defaultQueryLimitInputs) => {
+  const scanLimitGBytes = parsePositiveNumber(inputs.scanLimitGBytes);
+  const readDataGb = parsePositiveNumber(inputs.readDataGb);
+  const recordLimit = parsePositiveNumber(inputs.recordLimit);
+  const resultSizeMb = parsePositiveNumber(inputs.resultSizeMb);
+  const resultSizeBytes =
+    resultSizeMb === null ? null : Math.round(resultSizeMb * 1000000);
+
+  if (
+    readDataGb === null ||
+    scanLimitGBytes === null ||
+    recordLimit === null ||
+    !Number.isSafeInteger(recordLimit) ||
+    resultSizeBytes === null ||
+    !Number.isFinite(resultSizeBytes) ||
+    resultSizeBytes < 1
+  ) {
+    return null;
+  }
+
+  return {
+    defaultScanLimitGbytes: readDataGb,
+    maxResultRecords: recordLimit,
+    maxResultBytes: resultSizeBytes,
+    defaultSamplingRatio: 1,
+  };
 };
 
 const frontendsQuery = `smartscapeNodes FRONTEND
@@ -210,52 +244,77 @@ export const Sankey = () => {
   const [samplingRatio, setSamplingRatio] = useState(10);
   const [collapseConsecutiveDuplicates, setCollapseConsecutiveDuplicates] =
     useState(false);
-  const hasSessionIdFilter = selectedSessionId.trim().length > 0;
-  const scanLimitGBytes = parsePositiveNumber(queryLimitInputs.scanLimitGBytes);
+  const [appliedSettings, setAppliedSettings] = useState(() => ({
+    selectedFrontend,
+    selectedSessionId,
+    timeframe,
+    includeClickInteractions,
+    sessionFacetFilters,
+    queryLimitInputs,
+    samplingEnabled,
+    samplingRatio,
+  }));
+  const hasDraftSessionIdFilter = selectedSessionId.trim().length > 0;
+  const hasSessionIdFilter = appliedSettings.selectedSessionId.trim().length > 0;
+  const hasUnappliedJourneyChanges =
+    JSON.stringify({
+      selectedSessionId,
+      includeClickInteractions,
+      sessionFacetFilters,
+      queryLimitInputs,
+      samplingEnabled,
+      samplingRatio,
+    }) !==
+    JSON.stringify({
+      selectedSessionId: appliedSettings.selectedSessionId,
+      includeClickInteractions: appliedSettings.includeClickInteractions,
+      sessionFacetFilters: appliedSettings.sessionFacetFilters,
+      queryLimitInputs: appliedSettings.queryLimitInputs,
+      samplingEnabled: appliedSettings.samplingEnabled,
+      samplingRatio: appliedSettings.samplingRatio,
+    });
+  const scanLimitGBytes = parsePositiveNumber(
+    appliedSettings.queryLimitInputs.scanLimitGBytes,
+  );
   const durationRangeError = getDurationRangeError(
     sessionFacetFilters.durationRange,
   );
-  const activeDurationRangeError = hasSessionIdFilter
+  const activeDurationRangeError = hasDraftSessionIdFilter
     ? null
     : durationRangeError;
+  const appliedDurationRangeError = hasSessionIdFilter
+    ? null
+    : getDurationRangeError(appliedSettings.sessionFacetFilters.durationRange);
   const shouldLoadJourneys =
-    selectedFrontend !== noFrontendSelected || hasSessionIdFilter;
+    appliedSettings.selectedFrontend !== noFrontendSelected ||
+    hasSessionIdFilter;
+  const draftQueryLimits = useMemo(
+    () => getQueryLimits(queryLimitInputs),
+    [queryLimitInputs],
+  );
+  const queryLimits = useMemo(
+    () => getQueryLimits(appliedSettings.queryLimitInputs),
+    [appliedSettings.queryLimitInputs],
+  );
 
-  const queryLimits = useMemo(() => {
-    const readDataGb = parsePositiveNumber(queryLimitInputs.readDataGb);
-    const recordLimit = parsePositiveNumber(queryLimitInputs.recordLimit);
-    const resultSizeMb = parsePositiveNumber(queryLimitInputs.resultSizeMb);
-    const resultSizeBytes =
-      resultSizeMb === null ? null : Math.round(resultSizeMb * 1000000);
-
-    if (
-      readDataGb === null ||
-      scanLimitGBytes === null ||
-      recordLimit === null ||
-      !Number.isSafeInteger(recordLimit) ||
-      resultSizeBytes === null ||
-      !Number.isFinite(resultSizeBytes) ||
-      resultSizeBytes < 1
-    ) {
-      return null;
-    }
-
-    return {
-      defaultScanLimitGbytes: readDataGb,
-      maxResultRecords: recordLimit,
-      maxResultBytes: resultSizeBytes,
-      defaultSamplingRatio: 1,
-    };
-  }, [queryLimitInputs, scanLimitGBytes]);
-
-  const timeframeOptions = useMemo(
+  const frontendTimeframeOptions = useMemo(
     () => ({
       defaultTimeframeStart: timeframe.from.absoluteDate,
       defaultTimeframeEnd: timeframe.to.absoluteDate,
     }),
     [timeframe.from.absoluteDate, timeframe.to.absoluteDate],
   );
-  const previousFrontendTimeframe = useRef(timeframeOptions);
+  const journeyTimeframeOptions = useMemo(
+    () => ({
+      defaultTimeframeStart: appliedSettings.timeframe.from.absoluteDate,
+      defaultTimeframeEnd: appliedSettings.timeframe.to.absoluteDate,
+    }),
+    [
+      appliedSettings.timeframe.from.absoluteDate,
+      appliedSettings.timeframe.to.absoluteDate,
+    ],
+  );
+  const previousFrontendTimeframe = useRef(frontendTimeframeOptions);
   const {
     data: frontendData,
     error: frontendError,
@@ -272,23 +331,18 @@ export const Sankey = () => {
   const journeyQuery = useMemo(
     () =>
       buildJourneyQuery(
-        selectedFrontend || allFrontends,
-        selectedSessionId,
-        includeClickInteractions,
-        samplingEnabled ? samplingRatio : 1,
+        appliedSettings.selectedFrontend || allFrontends,
+        appliedSettings.selectedSessionId,
+        appliedSettings.includeClickInteractions,
+        appliedSettings.samplingEnabled ? appliedSettings.samplingRatio : 1,
         scanLimitGBytes ?? 100,
         queryLimits?.maxResultRecords ?? 1,
-        sessionFacetFilters,
+        appliedSettings.sessionFacetFilters,
       ),
     [
-      includeClickInteractions,
+      appliedSettings,
       queryLimits?.maxResultRecords,
-      samplingEnabled,
-      samplingRatio,
       scanLimitGBytes,
-      selectedFrontend,
-      selectedSessionId,
-      sessionFacetFilters,
     ],
   );
   const {
@@ -296,32 +350,135 @@ export const Sankey = () => {
     error: sessionError,
     isLoading: sessionsLoading,
     isFetching: sessionsFetching,
+    forceRefetch: refreshJourneys,
   } = useDql<JourneySessionRecord>(
     {
       query: journeyQuery,
-      ...timeframeOptions,
+      ...journeyTimeframeOptions,
       ...queryLimits,
     },
     {
       enabled:
         shouldLoadJourneys &&
         queryLimits !== null &&
-        activeDurationRangeError === null,
+        appliedDurationRangeError === null,
     },
   );
+
+  const applyJourneyFilters = useCallback(() => {
+    if (!hasUnappliedJourneyChanges) return;
+
+    const nextSettings = {
+      selectedFrontend,
+      selectedSessionId,
+      timeframe,
+      includeClickInteractions,
+      sessionFacetFilters,
+      queryLimitInputs,
+      samplingEnabled,
+      samplingRatio,
+    };
+
+    if (JSON.stringify(nextSettings) === JSON.stringify(appliedSettings)) {
+      if (
+        shouldLoadJourneys &&
+        queryLimits !== null &&
+        appliedDurationRangeError === null
+      ) {
+        logDqlQuery(journeyQuery, journeyTimeframeOptions);
+        void refreshJourneys();
+      }
+      return;
+    }
+
+    const nextQueryLimits = getQueryLimits(nextSettings.queryLimitInputs);
+    const nextScanLimitGBytes = parsePositiveNumber(
+      nextSettings.queryLimitInputs.scanLimitGBytes,
+    );
+    const nextJourneyQuery = buildJourneyQuery(
+      nextSettings.selectedFrontend || allFrontends,
+      nextSettings.selectedSessionId,
+      nextSettings.includeClickInteractions,
+      nextSettings.samplingEnabled ? nextSettings.samplingRatio : 1,
+      nextScanLimitGBytes ?? 100,
+      nextQueryLimits?.maxResultRecords ?? 1,
+      nextSettings.sessionFacetFilters,
+    );
+    const nextHasSessionIdFilter =
+      nextSettings.selectedSessionId.trim().length > 0;
+    const nextShouldLoadJourneys =
+      nextSettings.selectedFrontend !== noFrontendSelected ||
+      nextHasSessionIdFilter;
+    const nextDurationRangeError = nextHasSessionIdFilter
+      ? null
+      : getDurationRangeError(nextSettings.sessionFacetFilters.durationRange);
+    const requestIsUnchanged =
+      nextJourneyQuery === journeyQuery &&
+      JSON.stringify(nextQueryLimits) === JSON.stringify(queryLimits) &&
+      nextSettings.timeframe.from.absoluteDate ===
+        appliedSettings.timeframe.from.absoluteDate &&
+      nextSettings.timeframe.to.absoluteDate ===
+        appliedSettings.timeframe.to.absoluteDate;
+
+    setAppliedSettings(nextSettings);
+    if (
+      requestIsUnchanged &&
+      nextShouldLoadJourneys &&
+      nextQueryLimits !== null &&
+      nextDurationRangeError === null
+    ) {
+      logDqlQuery(nextJourneyQuery, {
+        defaultTimeframeStart: nextSettings.timeframe.from.absoluteDate,
+        defaultTimeframeEnd: nextSettings.timeframe.to.absoluteDate,
+      });
+      void refreshJourneys();
+    }
+  }, [
+    appliedDurationRangeError,
+    appliedSettings,
+    hasUnappliedJourneyChanges,
+    includeClickInteractions,
+    journeyQuery,
+    journeyTimeframeOptions,
+    queryLimitInputs,
+    queryLimits,
+    refreshJourneys,
+    samplingEnabled,
+    samplingRatio,
+    selectedFrontend,
+    selectedSessionId,
+    sessionFacetFilters,
+    shouldLoadJourneys,
+    timeframe,
+  ]);
+
+  useEffect(() => {
+    const handleApplyShortcut = (event: KeyboardEvent) => {
+      if (
+        event.key === "Enter" &&
+        (event.ctrlKey || event.metaKey)
+      ) {
+        event.preventDefault();
+        applyJourneyFilters();
+      }
+    };
+
+    window.addEventListener("keydown", handleApplyShortcut);
+    return () => window.removeEventListener("keydown", handleApplyShortcut);
+  }, [applyJourneyFilters]);
 
   useEffect(() => {
     logDqlQuery(frontendsQuery);
   }, []);
   useEffect(() => {
-    if (previousFrontendTimeframe.current === timeframeOptions) return;
+    if (previousFrontendTimeframe.current === frontendTimeframeOptions) return;
 
-    previousFrontendTimeframe.current = timeframeOptions;
+    previousFrontendTimeframe.current = frontendTimeframeOptions;
     if (queryLimits !== null) {
       logDqlQuery(frontendsQuery);
       void refreshFrontends();
     }
-  }, [queryLimits, refreshFrontends, timeframeOptions]);
+  }, [frontendTimeframeOptions, queryLimits, refreshFrontends]);
   useEffect(() => {
     if (frontendData && !frontendError && !frontendsFetching) {
       logDqlQueryResult("Frontend options", frontendData);
@@ -329,13 +486,13 @@ export const Sankey = () => {
   }, [frontendData, frontendError, frontendsFetching]);
   useEffect(() => {
     if (shouldLoadJourneys) {
-      logDqlQuery(journeyQuery, timeframeOptions);
+      logDqlQuery(journeyQuery, journeyTimeframeOptions);
     }
-  }, [journeyQuery, shouldLoadJourneys, timeframeOptions]);
+  }, [journeyQuery, journeyTimeframeOptions, shouldLoadJourneys]);
   useEffect(() => {
     if (
       shouldLoadJourneys &&
-      activeDurationRangeError === null &&
+      appliedDurationRangeError === null &&
       sessionData &&
       !sessionError &&
       !sessionsFetching
@@ -343,17 +500,37 @@ export const Sankey = () => {
       logDqlQueryResult("Customer journeys", sessionData);
     }
   }, [
-    activeDurationRangeError,
+    appliedDurationRangeError,
     shouldLoadJourneys,
     sessionData,
     sessionError,
     sessionsFetching,
   ]);
 
+  const handleFrontendChange = (frontend: string | null) => {
+    const nextFrontend = frontend ?? noFrontendSelected;
+    setSelectedFrontend(nextFrontend);
+    setAppliedSettings((current) =>
+      current.selectedFrontend === nextFrontend
+        ? current
+        : { ...current, selectedFrontend: nextFrontend },
+    );
+  };
+
+  const handleTimeframeChange = (nextTimeframe: Timeframe | null) => {
+    if (!nextTimeframe) return;
+    setTimeframe(nextTimeframe);
+    setAppliedSettings((current) =>
+      current.timeframe === nextTimeframe
+        ? current
+        : { ...current, timeframe: nextTimeframe },
+    );
+  };
+
   const handleFilterBarChange = (values: FilterItemValues) => {
     const frontend = values.frontend?.value;
     if (frontend === null || typeof frontend === "string") {
-      setSelectedFrontend(frontend ?? noFrontendSelected);
+      handleFrontendChange(frontend ?? noFrontendSelected);
     }
 
     const sessionId = values.sessionId?.value;
@@ -362,9 +539,10 @@ export const Sankey = () => {
 
   const frontendOptions = frontendData?.records ?? [];
   const sessionRecords =
-    (!hasSessionIdFilter && selectedFrontend === noFrontendSelected) ||
+    (!hasSessionIdFilter &&
+      appliedSettings.selectedFrontend === noFrontendSelected) ||
     queryLimits === null ||
-    activeDurationRangeError !== null ||
+    appliedDurationRangeError !== null ||
     sessionsLoading ||
     sessionsFetching ||
     sessionError
@@ -380,21 +558,22 @@ export const Sankey = () => {
   );
   const error = hasSessionIdFilter
     ? sessionError
-    : frontendError ?? (selectedFrontend ? sessionError : null);
+    : frontendError ??
+      (appliedSettings.selectedFrontend ? sessionError : null);
   const isLoading =
     queryLimits !== null &&
     ((!hasSessionIdFilter && frontendsLoading) ||
       (shouldLoadJourneys && (sessionsLoading || sessionsFetching)));
   const maxJourneyRecords = queryLimits?.maxResultRecords;
   const selectedFrontendLabel =
-    selectedFrontend === noFrontendSelected
+    appliedSettings.selectedFrontend === noFrontendSelected
       ? "None selected"
-      : selectedFrontend === allFrontends
+      : appliedSettings.selectedFrontend === allFrontends
       ? "All frontends"
       : frontendOptions.find(
-          ({ frontend_id }) => frontend_id === selectedFrontend,
-        )?.frontend ?? selectedFrontend;
-  const timeframeLabel = formatTimeframe(timeframe);
+          ({ frontend_id }) => frontend_id === appliedSettings.selectedFrontend,
+        )?.frontend ?? appliedSettings.selectedFrontend;
+  const timeframeLabel = formatTimeframe(appliedSettings.timeframe);
   const dominantJourney = journeyData.journeys[0];
   const edgeById = useMemo(
     () =>
@@ -439,7 +618,7 @@ export const Sankey = () => {
               <strong>Event type:</strong> {field} = {value}
             </Paragraph>
           ))}
-          {selectedSessionId.trim().length > 0 &&
+          {appliedSettings.selectedSessionId.trim().length > 0 &&
             edge?.userActionInstanceIds.map((instanceId) => (
               <Paragraph key={instanceId}>
                 <strong>user_action.instance_id:</strong> {instanceId}
@@ -487,9 +666,7 @@ export const Sankey = () => {
         <TimeframeSelector
           name="journey-timeframe"
           value={timeframe}
-          onChange={(value) => {
-            if (value) setTimeframe(value);
-          }}
+          onChange={handleTimeframeChange}
         />
       </div>
       <Flex flexDirection="row" alignItems="center" gap={8}>
@@ -524,9 +701,18 @@ export const Sankey = () => {
       >
         <aside
           aria-label="Session filters"
-          style={{ flex: "0 0 14rem", minWidth: 0 }}
+          style={{
+            display: "flex",
+            flex: "0 0 14rem",
+            flexDirection: "column",
+            minWidth: 0,
+            minHeight: "20rem",
+            height: "calc(100vh - 160px)",
+            position: "sticky",
+            top: 16,
+          }}
         >
-          <Flex flexDirection="column" gap={12}>
+          <Flex flexDirection="column" gap={12} style={{ height: "100%" }}>
             <Switch
               name="include-click-interactions"
               value={includeClickInteractions}
@@ -566,6 +752,9 @@ export const Sankey = () => {
               value={sessionFacetFilters}
               onChange={setSessionFacetFilters}
               durationRangeError={activeDurationRangeError}
+              onApply={applyJourneyFilters}
+              isLoading={sessionsFetching}
+              showApply={hasUnappliedJourneyChanges}
             />
           </Flex>
         </aside>
@@ -577,9 +766,7 @@ export const Sankey = () => {
                 <Select
                   name="frontend-select"
                   value={selectedFrontend || null}
-                  onChange={(value) =>
-                    setSelectedFrontend(value ?? noFrontendSelected)
-                  }
+                  onChange={handleFrontendChange}
                   clearable
                 >
                   <Select.Content>
@@ -718,11 +905,11 @@ export const Sankey = () => {
                         </Select>
                       </FormField>
                     )}
-                    {queryLimits === null && (
+                    {draftQueryLimits === null && (
                       <Paragraph>
                         Enter positive numbers for all query limits; the record
-                        limit must be a whole number. Queries are paused until
-                        the values are valid.
+                        limit must be a whole number. Correct these values
+                        before applying the next query.
                       </Paragraph>
                     )}
                   </Flex>
@@ -732,7 +919,7 @@ export const Sankey = () => {
             <Flex flexDirection="row" alignItems="center" gap={8}>
               <Paragraph>
                 {hasSessionIdFilter
-                  ? `Session ID: ${selectedSessionId.trim()}`
+                  ? `Session ID: ${appliedSettings.selectedSessionId.trim()}`
                   : `Frontend: ${selectedFrontendLabel}`}{" "}
                 | Timeframe: {timeframeLabel} | Sessions in top 10:{" "}
                 {formatSessionCount(journeyData.totalSessions)}
@@ -809,7 +996,8 @@ export const Sankey = () => {
                     : "Loading frontends..."}
                 </Paragraph>
               </Flex>
-            ) : shouldLoadJourneys && activeDurationRangeError !== null ? (
+            ) : shouldLoadJourneys &&
+              appliedDurationRangeError !== null ? (
               <Paragraph>
                 Correct the duration range to load customer journeys.
               </Paragraph>
@@ -834,7 +1022,7 @@ export const Sankey = () => {
               <SankeyChart
                 aria-label={`Top customer journeys for ${
                   hasSessionIdFilter
-                    ? `session ${selectedSessionId.trim()}`
+                    ? `session ${appliedSettings.selectedSessionId.trim()}`
                     : selectedFrontendLabel
                 }`}
                 edges={journeyData.edges}

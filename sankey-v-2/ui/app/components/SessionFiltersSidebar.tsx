@@ -1,5 +1,6 @@
 import React from "react";
 
+import { Button } from "@dynatrace/strato-components/buttons";
 import { Accordion } from "@dynatrace/strato-components/content";
 import {
   Checkbox,
@@ -9,6 +10,7 @@ import {
   TextInput,
 } from "@dynatrace/strato-components/forms";
 import { Flex } from "@dynatrace/strato-components/layouts";
+import { PlayIcon } from "@dynatrace/strato-icons";
 import {
   errorStates,
   experienceScoreBands,
@@ -38,6 +40,9 @@ type SessionFiltersSidebarProps = {
   value: SessionFacetFilters;
   onChange: (value: SessionFacetFilters) => void;
   durationRangeError: string | null;
+  onApply: () => void;
+  isLoading: boolean;
+  showApply: boolean;
 };
 
 const experienceScoreBandOptions = experienceScoreBands.map((value) => ({
@@ -60,6 +65,9 @@ export const SessionFiltersSidebar = ({
   value,
   onChange,
   durationRangeError,
+  onApply,
+  isLoading,
+  showApply,
 }: SessionFiltersSidebarProps) => {
   const [search, setSearch] = React.useState("");
   const normalizedSearch = search.trim().toLowerCase();
@@ -87,7 +95,11 @@ export const SessionFiltersSidebar = ({
     normalizedSearch.length === 0 || durationGroupMatches;
 
   return (
-    <Flex flexDirection="column" gap={4}>
+    <Flex
+      flexDirection="column"
+      gap={4}
+      style={{ flex: 1, minHeight: 0 }}
+    >
       <SearchInput
         name="session-facet-search"
         aria-label="Search facets"
@@ -226,6 +238,34 @@ export const SessionFiltersSidebar = ({
           </Accordion.Section>
         )}
       </Accordion>
+      {showApply && (
+        <div
+          style={{
+            marginTop: "auto",
+            padding: 12,
+            border: "1px solid var(--dt-colors-border-neutral-default)",
+            borderRadius: 8,
+          }}
+        >
+          <Button
+            color="primary"
+            variant="accent"
+            width="full"
+            loading={isLoading}
+            onClick={onApply}
+          >
+            <Button.Prefix>
+              <PlayIcon />
+            </Button.Prefix>
+            <Button.Label>
+              <Flex alignItems="center" justifyContent="center" gap={12}>
+                <span>Apply</span>
+                <kbd style={{ fontSize: "0.75em" }}>Ctrl+Enter</kbd>
+              </Flex>
+            </Button.Label>
+          </Button>
+        </div>
+      )}
     </Flex>
   );
 };
