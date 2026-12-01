@@ -14,6 +14,8 @@ timeframe recalculates the journeys. Journeys use recorded page paths, view
 names, and UI interaction names, ordered by `start_time`. Click interactions
 (`interaction.type == "click"`) are excluded by default; enable **Include click
 interactions** in the quick filters to include them alongside the other steps.
+Enable **With errors** to keep only sessions where `error.count > 0` or
+`error.has_crash == true`.
 The default path cap is 8 steps, and consecutive duplicates are preserved
 unless **Collapse consecutive duplicate steps** is enabled.
 
@@ -135,6 +137,9 @@ apply to this query; the editable record limit caps the session selection and
 the final response. When **Include click interactions** is enabled, the query
 includes all user interactions; otherwise, step extraction excludes events
 where `interaction.type` is `"click"`.
+When **With errors** is enabled, the session fetch filters on
+`error.count > 0 or error.has_crash == true` before deduplicating and limiting
+the session set.
 The DQL query returns one row per session; the client orders collected
 steps by timestamp, groups identical paths, and selects the top 10 journeys.
 DQL's `maxResultRecords` is set by the editable record limit (1,000 by default).

@@ -63,6 +63,7 @@ const buildJourneyQuery = (
   sessionSamplingRatio: number,
   scanLimitGBytes: number,
   maxSessionRecords: number,
+  withErrors: boolean,
 ) => {
   const frontendFilter =
     frontendId === allFrontends
@@ -70,6 +71,9 @@ const buildJourneyQuery = (
       : `| filter dt.smartscape.frontend == array(toSmartscapeId("${escapeDqlString(frontendId)}"))\n`;
   const sessionFilter = sessionId.trim()
     ? `| filter dt.rum.session.id == "${escapeDqlString(sessionId.trim())}"\n`
+    : "";
+  const errorFilter = withErrors
+    ? "| filter error.count > 0 or error.has_crash == true\n"
     : "";
   const actionInstanceField = sessionId.trim()
     ? "step_action_instance_id = user_action.instance_id,\n    "
@@ -83,7 +87,7 @@ const buildJourneyQuery = (
 
   return `fetch user.sessions, scanLimitGBytes: ${scanLimitGBytes}, samplingRatio: ${sessionSamplingRatio}
 | filter isNotNull(dt.smartscape.frontend) and isNotNull(dt.rum.session.id)
-${frontendFilter}${sessionFilter}| fields session_id = dt.rum.session.id
+${frontendFilter}${sessionFilter}${errorFilter}| fields session_id = dt.rum.session.id
 | dedup session_id
 | sort session_id
 | limit ${maxSessionRecords}
@@ -180,6 +184,7 @@ export const Sankey = () => {
   const [maxSteps, setMaxSteps] = useState(8);
   const [includeClickInteractions, setIncludeClickInteractions] =
     useState(false);
+  const [withErrors, setWithErrors] = useState(false);
   const [queryLimitInputs, setQueryLimitInputs] = useState(
     defaultQueryLimitInputs,
   );
@@ -245,6 +250,7 @@ export const Sankey = () => {
         samplingEnabled ? samplingRatio : 1,
         scanLimitGBytes ?? 100,
         queryLimits?.maxResultRecords ?? 1,
+        withErrors,
       ),
     [
       includeClickInteractions,
@@ -254,6 +260,7 @@ export const Sankey = () => {
       scanLimitGBytes,
       selectedFrontend,
       selectedSessionId,
+      withErrors,
     ],
   );
   const {
@@ -488,6 +495,13 @@ export const Sankey = () => {
               onChange={setIncludeClickInteractions}
             >
               Include click interactions
+            </Switch>
+            <Switch
+              name="with-errors"
+              value={withErrors}
+              onChange={setWithErrors}
+            >
+              With errors
             </Switch>
             <Switch
               name="collapse-consecutive-duplicates"
