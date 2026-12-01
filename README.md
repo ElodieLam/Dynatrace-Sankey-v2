@@ -6,11 +6,11 @@ Sankey chart.
 ## Sankey chart
 
 Open **Sankey Chart** in the app navigation to inspect the 10 most common
-complete customer journeys from RUM `user.events`. The frontend selector starts
-empty, and the journey query waits until you select a frontend. Choose **All
-Frontends** explicitly to analyze them together. Search the frontend dropdown
-to find an application by name. Changing the frontend or timeframe recalculates
-the journeys. Journeys use recorded page paths, view
+complete customer journeys from RUM `user.sessions` and `user.events`. The
+frontend selector starts empty, and session selection waits until you select a
+frontend. Choose **All Frontends** explicitly to analyze them together. Search
+the frontend dropdown to find an application by name. Changing the frontend or
+timeframe recalculates the journeys. Journeys use recorded page paths, view
 names, and UI interaction names, ordered by `start_time`. Click interactions
 (`interaction.type == "click"`) are excluded by default; enable **Include click
 interactions** in the quick filters to include them alongside the other steps.
@@ -24,11 +24,12 @@ interactions use the first available value from `ui_element.custom_name`,
 without a step name or `start_time` are discarded, and the remaining steps are
 ordered by `start_time`.
 
-Frontend options are fetched directly from `dt.entity.application`. The RUM
-`user.events` journey query remains disabled until you select a frontend, then
-filters events to that application (or includes all applications if you
-explicitly select **All frontends**).
-The frontend list is re-queried whenever the timeframe changes.
+Frontend options are fetched from Smartscape `FRONTEND` nodes. After a
+frontend is selected, one DQL query fetches matching `user.sessions` first,
+then joins `user.events` by session ID. The selected frontend is filtered through
+`dt.smartscape.frontend`; the optional session ID is applied to the session
+selection. **All frontends** includes sessions from every application. The
+frontend list is re-queried whenever the timeframe changes.
 
 The chart filter bar also accepts an optional exact `dt.rum.session.id`.
 Leaving it blank includes all sessions for the selected frontend; entering an
@@ -37,34 +38,46 @@ ID narrows the journey query to that session.
 The page places quick filters to the left of the Sankey. Query limits can be
 edited in the sidebar: read data (GB), records, and result size (MB). Defaults
 are 500 GB, 1,000 records, and 1 MB. The record limit must be a whole number;
-all limits must be positive. Invalid values pause both queries until corrected.
+all limits must be positive. Invalid values pause the query until corrected.
 The result-size limit is a soft cap enforced by the query API. Sampling is off
 by default; enabling the switch reveals a sampling-rate selector with 1 in 10,
-100, 1,000, 10,000, or 100,000 options. The selected rate sets
-`defaultSamplingRatio` on both DQL requests immediately. Sampling can affect
-the representativeness of the journey counts.
+100, 1,000, or 10,000 options. The selected rate is applied to the
+`user.sessions` fetch inside the query; the `user.events` fetch remains
+unsampled so selected sessions retain their available events. Sampling can
+affect which sessions are selected.
+After each successful query, the browser console logs returned record count,
+Grail scanned-record and scanned-byte counts, and the UTF-8 size of the
+serialized result records (excluding response metadata).
 
 ## DQL queries
 
-The frontend selector is populated by this entity query; it does not scan RUM
-events:
+The frontend selector is populated by Smartscape `FRONTEND` nodes:
 
 ```dql
-fetch dt.entity.application
-| filter isNotNull(id) and isNotNull(entity.name)
-| fields frontend_id = id, frontend = entity.name
+smartscapeNodes FRONTEND
+| fields frontend_id = id, frontend = name
 | sort frontend
 ```
 
-After a frontend is selected, the app executes this journey query. The selected
-frontend filter is inserted after `fieldsAdd` and before the step filters. It
-is omitted when **All frontends** is selected.
+After a frontend is selected, a single query fetches sessions first, then joins
+their journey events. The frontend and optional session-ID filters are applied
+before the join. The example uses a 1-in-10 session sampling ratio and a
+1,000-session selection limit:
 
 ```dql
-fetch user.events
-| filter isNotNull(dt.rum.application.entity)
-| filter isNotNull(dt.rum.session.id)
-| fieldsAdd frontend_id = dt.rum.application.entity,
+fetch user.sessions, samplingRatio: 10
+| filter isNotNull(dt.smartscape.frontend) and isNotNull(dt.rum.session.id)
+| filter dt.smartscape.frontend == array(toSmartscapeId("<selected frontend ID>"))
+| filter dt.rum.session.id == "<entered session ID>"
+| fields session_id = dt.rum.session.id
+| dedup session_id
+| sort session_id
+| limit 1000
+| join [
+    fetch user.events, samplingRatio: 1
+    | filter isNotNull(dt.rum.application.entity)
+    | filter isNotNull(dt.rum.session.id)
+    | fieldsAdd frontend_id = dt.rum.application.entity,
     frontend = entityName(dt.rum.application.entity, type:"dt.entity.application"),
     step_type_field = if(
         characteristics.has_navigation == true or characteristics.has_page_summary == true,
@@ -90,30 +103,35 @@ fetch user.events
             else: if(characteristics.has_user_interaction == true and coalesce(interaction.type, "") != "click",
                 coalesce(ui_element.custom_name, ui_element.resolved_name, ui_element.name, interaction.name),
                 else: null)))
-| filter isNotNull(step_name)
-| filter isNotNull(start_time)
-| sort frontend_id, dt.rum.session.id, start_time
-| summarize
-    steps = collectArray(record(start_time, step_name, step_type_field, step_type), maxLength: 131072),
-    total_steps = count(),
-    by: {frontend_id, frontend, session_id = dt.rum.session.id}
+    | filter isNotNull(step_name)
+    | filter isNotNull(start_time)
+    | sort frontend_id, dt.rum.session.id, start_time
+    | summarize
+        steps = collectArray(record(start_time, step_name, step_type_field, step_type), maxLength: 131072),
+        total_steps = count(),
+        by: {frontend_id, frontend, session_id = dt.rum.session.id}
+], on: {left[session_id] == right[session_id]},
+    executionOrder: leftFirst
+| fields
+    frontend_id = right.frontend_id,
+    frontend = right.frontend,
+    session_id = right.session_id,
+    steps = right.steps,
+    total_steps = right.total_steps
 ```
 
-The optional filters are:
+Omit the frontend filter when **All frontends** is selected, and omit the
+session-ID filter when the input is blank. The query also collects
+`user_action.instance_id` when a session ID is entered; the Sankey edge tooltip
+shows the ID associated with each source event.
 
-```dql
-| filter frontend_id == "<selected frontend ID>"
-| filter dt.rum.session.id == "<entered session ID>"
-```
-
-Each filter line is included only when its respective value is selected or
-entered. The selected timeframe is passed through the `useDql` timeframe options
-for both queries rather than written as a `from:` clause. When **Include click
-interactions** is enabled, the query includes all user interactions; otherwise,
-the step extraction excludes events where `interaction.type` is `"click"`.
-When a session ID is entered, the query also collects `user_action.instance_id`;
-the Sankey edge tooltip shows the ID associated with each source event.
-The journey query returns one row per session; the client orders collected
+The selected timeframe is passed through the `useDql` timeframe options rather
+than written as a `from:` clause. The configured read and result-size limits
+apply to this query; the editable record limit caps the session selection and
+the final response. When **Include click interactions** is enabled, the query
+includes all user interactions; otherwise, step extraction excludes events
+where `interaction.type` is `"click"`.
+The DQL query returns one row per session; the client orders collected
 steps by timestamp, groups identical paths, and selects the top 10 journeys.
 DQL's `maxResultRecords` is set by the editable record limit (1,000 by default).
 
@@ -147,5 +165,6 @@ releases.
 
 The app's declared access scopes are in
 [app.config.json](./sankey-v-2/app.config.json). The RUM page uses
-`storage:user.events:read` and application metadata scopes; approve updated app
-permissions when deploying or installing the app.
+`storage:user.sessions:read`, `storage:user.events:read`, and application
+metadata scopes; approve updated app permissions when deploying or installing
+the app.

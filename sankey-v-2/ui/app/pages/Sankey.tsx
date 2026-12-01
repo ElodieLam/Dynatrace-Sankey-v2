@@ -22,7 +22,7 @@ import {
 } from "@dynatrace/strato-components/forms";
 import { Flex } from "@dynatrace/strato-components/layouts";
 import { Heading, Paragraph } from "@dynatrace/strato-components/typography";
-import { logDqlQuery } from "../utils/logDqlQuery";
+import { logDqlQuery, logDqlQueryResult } from "../utils/logDqlQuery";
 import {
   transformCustomerJourneys,
   type JourneySessionRecord,
@@ -35,7 +35,7 @@ const defaultQueryLimitInputs = {
   recordLimit: "1000",
   resultSizeMb: "1",
 };
-const samplingRatioOptions = [10, 100, 1000, 10000, 100000];
+const samplingRatioOptions = [10, 100, 1000, 10000];
 const maxStepsPerSession = 131072;
 const stepLimitOptions = [4, 8, 12, 16, 24];
 const emptySessionRecords: JourneySessionRecord[] = [];
@@ -48,9 +48,8 @@ const parsePositiveNumber = (value: string) => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 };
 
-const frontendsQuery = `fetch dt.entity.application
-| filter isNotNull(id) and isNotNull(entity.name)
-| fields frontend_id = id, frontend = entity.name
+const frontendsQuery = `smartscapeNodes FRONTEND
+| fields frontend_id = id, frontend = name
 | sort frontend`;
 
 const escapeDqlString = (value: string) =>
@@ -60,11 +59,13 @@ const buildJourneyQuery = (
   frontendId: string,
   sessionId: string,
   includeClickInteractions: boolean,
+  sessionSamplingRatio: number,
+  maxSessionRecords: number,
 ) => {
   const frontendFilter =
     frontendId === allFrontends
       ? ""
-      : `| filter frontend_id == "${escapeDqlString(frontendId)}"\n`;
+      : `| filter dt.smartscape.frontend == array(toSmartscapeId("${escapeDqlString(frontendId)}"))\n`;
   const sessionFilter = sessionId.trim()
     ? `| filter dt.rum.session.id == "${escapeDqlString(sessionId.trim())}"\n`
     : "";
@@ -78,10 +79,17 @@ const buildJourneyQuery = (
     ? "characteristics.has_user_interaction == true"
     : `characteristics.has_user_interaction == true and coalesce(interaction.type, "") != "click"`;
 
-  return `fetch user.events
-| filter isNotNull(dt.rum.application.entity)
-| filter isNotNull(dt.rum.session.id)
-${sessionFilter}| fieldsAdd ${actionInstanceField}frontend_id = dt.rum.application.entity,
+  return `fetch user.sessions, samplingRatio: ${sessionSamplingRatio}
+| filter isNotNull(dt.smartscape.frontend) and isNotNull(dt.rum.session.id)
+${frontendFilter}${sessionFilter}| fields session_id = dt.rum.session.id
+| dedup session_id
+| sort session_id
+| limit ${maxSessionRecords}
+| join [
+    fetch user.events, samplingRatio: 1
+    | filter isNotNull(dt.rum.application.entity)
+    | filter isNotNull(dt.rum.session.id)
+    | fieldsAdd ${actionInstanceField}frontend_id = dt.rum.application.entity,
     frontend = entityName(dt.rum.application.entity, type:"dt.entity.application"),
     step_type_field = if(
         characteristics.has_navigation == true or characteristics.has_page_summary == true,
@@ -107,13 +115,21 @@ ${sessionFilter}| fieldsAdd ${actionInstanceField}frontend_id = dt.rum.applicati
             else: if(${interactionCondition},
                 coalesce(ui_element.custom_name, ui_element.resolved_name, ui_element.name, interaction.name),
                 else: null)))
-${frontendFilter}| filter isNotNull(step_name)
-| filter isNotNull(start_time)
-| sort frontend_id, dt.rum.session.id, start_time
-| summarize
-    steps = collectArray(record(start_time, step_name, step_type_field, step_type${actionInstanceRecordField}), maxLength: ${maxStepsPerSession}),
-    total_steps = count(),
-    by: {frontend_id, frontend, session_id = dt.rum.session.id}`;
+    | filter isNotNull(step_name)
+    | filter isNotNull(start_time)
+    | sort frontend_id, dt.rum.session.id, start_time
+    | summarize
+        steps = collectArray(record(start_time, step_name, step_type_field, step_type${actionInstanceRecordField}), maxLength: ${maxStepsPerSession}),
+        total_steps = count(),
+        by: {frontend_id, frontend, session_id = dt.rum.session.id}
+], on: {left[session_id] == right[session_id]},
+    executionOrder: leftFirst
+| fields
+    frontend_id = right.frontend_id,
+    frontend = right.frontend,
+    session_id = right.session_id,
+    steps = right.steps,
+    total_steps = right.total_steps`;
 };
 
 const createDefaultTimeframe = (): Timeframe => {
@@ -192,9 +208,9 @@ export const Sankey = () => {
       defaultScanLimitGbytes: readDataGb,
       maxResultRecords: recordLimit,
       maxResultBytes: resultSizeBytes,
-      defaultSamplingRatio: samplingEnabled ? samplingRatio : 1,
+      defaultSamplingRatio: 1,
     };
-  }, [queryLimitInputs, samplingEnabled, samplingRatio]);
+  }, [queryLimitInputs]);
 
   const timeframeOptions = useMemo(
     () => ({
@@ -207,6 +223,7 @@ export const Sankey = () => {
     data: frontendData,
     error: frontendError,
     isLoading: frontendsLoading,
+    isFetching: frontendsFetching,
   } = useDql<FrontendRecord>(
     {
       query: frontendsQuery,
@@ -221,13 +238,23 @@ export const Sankey = () => {
         selectedFrontend || allFrontends,
         selectedSessionId,
         includeClickInteractions,
+        samplingEnabled ? samplingRatio : 1,
+        queryLimits?.maxResultRecords ?? 1,
       ),
-    [includeClickInteractions, selectedFrontend, selectedSessionId],
+    [
+      includeClickInteractions,
+      queryLimits?.maxResultRecords,
+      samplingEnabled,
+      samplingRatio,
+      selectedFrontend,
+      selectedSessionId,
+    ],
   );
   const {
     data: sessionData,
     error: sessionError,
     isLoading: sessionsLoading,
+    isFetching: sessionsFetching,
   } = useDql<JourneySessionRecord>(
     {
       query: journeyQuery,
@@ -236,7 +263,8 @@ export const Sankey = () => {
     },
     {
       enabled:
-        selectedFrontend !== noFrontendSelected && queryLimits !== null,
+        selectedFrontend !== noFrontendSelected &&
+        queryLimits !== null,
     },
   );
 
@@ -244,10 +272,25 @@ export const Sankey = () => {
     logDqlQuery(frontendsQuery, timeframeOptions);
   }, [timeframeOptions]);
   useEffect(() => {
+    if (frontendData && !frontendError && !frontendsFetching) {
+      logDqlQueryResult("Frontend options", frontendData);
+    }
+  }, [frontendData, frontendError, frontendsFetching]);
+  useEffect(() => {
     if (selectedFrontend !== noFrontendSelected) {
       logDqlQuery(journeyQuery, timeframeOptions);
     }
   }, [journeyQuery, selectedFrontend, timeframeOptions]);
+  useEffect(() => {
+    if (
+      selectedFrontend !== noFrontendSelected &&
+      sessionData &&
+      !sessionError &&
+      !sessionsFetching
+    ) {
+      logDqlQueryResult("Customer journeys", sessionData);
+    }
+  }, [selectedFrontend, sessionData, sessionError, sessionsFetching]);
 
   const handleFilterBarChange = (values: FilterItemValues) => {
     const frontend = values.frontend?.value;
@@ -261,7 +304,10 @@ export const Sankey = () => {
 
   const frontendOptions = frontendData?.records ?? [];
   const sessionRecords =
-    selectedFrontend === noFrontendSelected
+    selectedFrontend === noFrontendSelected ||
+    queryLimits === null ||
+    sessionsLoading ||
+    sessionError
       ? emptySessionRecords
       : sessionData?.records ?? emptySessionRecords;
   const journeyData = useMemo(
