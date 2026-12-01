@@ -55,6 +55,9 @@ const samplingRatioOptions = [10, 100, 1000, 10000];
 const maxStepsPerSession = 131072;
 const stepLimitOptions = [4, 8, 12, 16, 24];
 const emptySessionRecords: JourneySessionRecord[] = [];
+const defaultFilterPanelWidth = 224;
+const minFilterPanelWidth = 192;
+const maxFilterPanelWidth = 480;
 
 const parsePositiveNumber = (value: string) => {
   const normalized = value.trim();
@@ -225,6 +228,10 @@ const formatTimeframe = (timeframe: Timeframe) => {
 };
 
 export const Sankey = () => {
+  const [filterPanelWidth, setFilterPanelWidth] = useState(
+    defaultFilterPanelWidth,
+  );
+  const resizeStart = useRef<{ pointerX: number; width: number } | null>(null);
   const [selectedFrontend, setSelectedFrontend] = useState(noFrontendSelected);
   const [selectedSessionId, setSelectedSessionId] = useState("");
   const [timeframe, setTimeframe] = useState(createDefaultTimeframe);
@@ -537,6 +544,46 @@ export const Sankey = () => {
     if (typeof sessionId === "string") setSelectedSessionId(sessionId);
   };
 
+  const handleResizePointerDown = (
+    event: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    resizeStart.current = {
+      pointerX: event.clientX,
+      width: filterPanelWidth,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const handleResizePointerMove = (
+    event: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    if (!resizeStart.current) return;
+    const nextWidth =
+      resizeStart.current.width + event.clientX - resizeStart.current.pointerX;
+    setFilterPanelWidth(
+      Math.min(maxFilterPanelWidth, Math.max(minFilterPanelWidth, nextWidth)),
+    );
+  };
+
+  const handleResizeKeyDown = (
+    event: React.KeyboardEvent<HTMLDivElement>,
+  ) => {
+    const step = event.shiftKey ? 32 : 16;
+    let nextWidth: number | null = null;
+    if (event.key === "ArrowLeft") nextWidth = filterPanelWidth - step;
+    if (event.key === "ArrowRight") nextWidth = filterPanelWidth + step;
+    if (event.key === "Home") nextWidth = minFilterPanelWidth;
+    if (event.key === "End") nextWidth = maxFilterPanelWidth;
+    if (nextWidth === null) return;
+
+    event.preventDefault();
+    setFilterPanelWidth(
+      Math.min(maxFilterPanelWidth, Math.max(minFilterPanelWidth, nextWidth)),
+    );
+  };
+
   const frontendOptions = frontendData?.records ?? [];
   const sessionRecords =
     (!hasSessionIdFilter &&
@@ -593,6 +640,10 @@ export const Sankey = () => {
     ({ steps, total_steps }) => total_steps > steps.length,
   ).length;
   const singleStepOnly = isSingleStepJourneySet(journeyData);
+  const journeyChartMinWidth = Math.max(
+    720,
+    Object.keys(journeyData.columnLabels).length * 180,
+  );
 
   const renderJourneyTooltip = (
     payload: Parameters<
@@ -699,65 +750,120 @@ export const Sankey = () => {
           alignItems: "flex-start",
         }}
       >
-        <aside
-          aria-label="Session filters"
+        <div
           style={{
             display: "flex",
-            flex: "0 0 14rem",
-            flexDirection: "column",
-            minWidth: 0,
-            minHeight: "20rem",
-            height: "calc(100vh - 160px)",
-            position: "sticky",
-            top: 16,
+            flexShrink: 0,
+            gap: 8,
           }}
         >
-          <Flex flexDirection="column" gap={12} style={{ height: "100%" }}>
-            <Switch
-              name="include-click-interactions"
-              value={includeClickInteractions}
-              onChange={setIncludeClickInteractions}
-            >
-              Include click interactions
-            </Switch>
-            <Switch
-              name="collapse-consecutive-duplicates"
-              value={collapseConsecutiveDuplicates}
-              onChange={setCollapseConsecutiveDuplicates}
-            >
-              Collapse consecutive duplicate steps
-            </Switch>
-            <FormField>
-              <Label>Maximum steps</Label>
-              <Select
-                name="journey-step-limit"
-                value={String(maxSteps)}
-                onChange={(value) => {
-                  const nextValue = Number(value);
-                  if (stepLimitOptions.includes(nextValue)) {
-                    setMaxSteps(nextValue);
-                  }
-                }}
+          <aside
+            id="journey-filter-panel"
+            aria-label="Session filters"
+            style={{
+              display: "flex",
+              flex: `0 0 ${filterPanelWidth}px`,
+              flexDirection: "column",
+              minWidth: 0,
+              minHeight: "20rem",
+              height: "calc(100vh - 160px)",
+              position: "sticky",
+              top: 16,
+            }}
+          >
+            <Flex flexDirection="column" gap={12} style={{ height: "100%" }}>
+              <Switch
+                name="include-click-interactions"
+                value={includeClickInteractions}
+                onChange={setIncludeClickInteractions}
               >
-                <Select.Content>
-                  {stepLimitOptions.map((stepLimit) => (
-                    <Select.Option key={stepLimit} value={String(stepLimit)}>
-                      {stepLimit} steps
-                    </Select.Option>
-                  ))}
-                </Select.Content>
-              </Select>
-            </FormField>
-            <SessionFiltersSidebar
-              value={sessionFacetFilters}
-              onChange={setSessionFacetFilters}
-              durationRangeError={activeDurationRangeError}
-              onApply={applyJourneyFilters}
-              isLoading={sessionsFetching}
-              showApply={hasUnappliedJourneyChanges}
+                Include click interactions
+              </Switch>
+              <Switch
+                name="collapse-consecutive-duplicates"
+                value={collapseConsecutiveDuplicates}
+                onChange={setCollapseConsecutiveDuplicates}
+              >
+                Collapse consecutive duplicate steps
+              </Switch>
+              <FormField>
+                <Label>Maximum steps</Label>
+                <Select
+                  name="journey-step-limit"
+                  value={String(maxSteps)}
+                  onChange={(value) => {
+                    const nextValue = Number(value);
+                    if (stepLimitOptions.includes(nextValue)) {
+                      setMaxSteps(nextValue);
+                    }
+                  }}
+                >
+                  <Select.Content>
+                    {stepLimitOptions.map((stepLimit) => (
+                      <Select.Option key={stepLimit} value={String(stepLimit)}>
+                        {stepLimit} steps
+                      </Select.Option>
+                    ))}
+                  </Select.Content>
+                </Select>
+              </FormField>
+              <SessionFiltersSidebar
+                value={sessionFacetFilters}
+                onChange={setSessionFacetFilters}
+                durationRangeError={activeDurationRangeError}
+                onApply={applyJourneyFilters}
+                isLoading={sessionsFetching}
+                showApply={hasUnappliedJourneyChanges}
+              />
+            </Flex>
+          </aside>
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize filter panel"
+            aria-controls="journey-filter-panel"
+            aria-valuemin={minFilterPanelWidth}
+            aria-valuemax={maxFilterPanelWidth}
+            aria-valuenow={Math.round(filterPanelWidth)}
+            aria-valuetext={`${Math.round(filterPanelWidth)} pixels`}
+            tabIndex={0}
+            onPointerDown={handleResizePointerDown}
+            onPointerMove={handleResizePointerMove}
+            onPointerUp={() => {
+              resizeStart.current = null;
+            }}
+            onPointerCancel={() => {
+              resizeStart.current = null;
+            }}
+            onLostPointerCapture={() => {
+              resizeStart.current = null;
+            }}
+            onKeyDown={handleResizeKeyDown}
+            style={{
+              alignItems: "center",
+              cursor: "col-resize",
+              display: "flex",
+              flex: "0 0 8px",
+              height: "calc(100vh - 160px)",
+              justifyContent: "center",
+              minHeight: "20rem",
+              position: "sticky",
+              top: 16,
+              touchAction: "none",
+              userSelect: "none",
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                backgroundColor: "var(--dt-colors-border-neutral-default)",
+                borderRadius: 2,
+                height: 48,
+                width: 2,
+              }}
             />
-          </Flex>
-        </aside>
+          </div>
+        </div>
 
         <main style={{ flex: "3 1 40rem", minWidth: 0 }}>
           <Flex flexDirection="column" gap={16}>
@@ -1019,114 +1125,134 @@ export const Sankey = () => {
             ) : !shouldLoadJourneys ? (
               <Paragraph>Select a frontend to load customer journeys.</Paragraph>
             ) : (
-              <SankeyChart
-                aria-label={`Top customer journeys for ${
-                  hasSessionIdFilter
-                    ? `session ${appliedSettings.selectedSessionId.trim()}`
-                    : selectedFrontendLabel
-                }`}
-                edges={journeyData.edges}
-                fromAccessor="source"
-                toAccessor="target"
-                valueAccessor="value"
-                nodes={journeyData.nodes}
-                nodeIdAccessor="id"
-                nodeLabelAccessor="label"
-                columnIdAccessor="column"
-                columnLabels={journeyData.columnLabels}
-                formatter={formatSessionCount}
-                unit="sessions"
-                truncationMode="middle"
-                width="100%"
-                height={520}
+              <div
+                role="region"
+                aria-label="Customer journey Sankey chart"
+                tabIndex={0}
+                style={{
+                  width: "100%",
+                  overflowX: "auto",
+                  overscrollBehaviorX: "contain",
+                }}
               >
-                <SankeyChart.NodeStyle
-                  labelsDisplay="auto"
-                  width={14}
-                  alignment="justify"
-                />
-                <SankeyChart.Tooltip>
-                  {renderJourneyTooltip}
-                </SankeyChart.Tooltip>
-                <SankeyChart.EmptyState>
-                  {singleStepOnly ? (
-                    <Flex
-                      flexDirection="column"
-                      alignItems="center"
-                      justifyContent="center"
-                      gap={12}
-                      style={{ minHeight: 520, width: "100%" }}
-                    >
-                      <Paragraph>
-                        <strong>Step 1</strong>
-                      </Paragraph>
-                      <Flex
-                        flexDirection="column"
-                        gap={8}
-                        style={{ width: "100%", maxWidth: 576 }}
-                      >
-                        {journeyData.journeys.map(({ steps, sessions }) => (
+                <div
+                  style={{
+                    minWidth:
+                      journeyData.edges.length > 0
+                        ? journeyChartMinWidth
+                        : "100%",
+                  }}
+                >
+                  <SankeyChart
+                    aria-label={`Top customer journeys for ${
+                      hasSessionIdFilter
+                        ? `session ${appliedSettings.selectedSessionId.trim()}`
+                        : selectedFrontendLabel
+                    }`}
+                    edges={journeyData.edges}
+                    fromAccessor="source"
+                    toAccessor="target"
+                    valueAccessor="value"
+                    nodes={journeyData.nodes}
+                    nodeIdAccessor="id"
+                    nodeLabelAccessor="label"
+                    columnIdAccessor="column"
+                    columnLabels={journeyData.columnLabels}
+                    formatter={formatSessionCount}
+                    unit="sessions"
+                    truncationMode="middle"
+                    width="100%"
+                    height={520}
+                  >
+                    <SankeyChart.NodeStyle
+                      labelsDisplay="auto"
+                      width={14}
+                      alignment="justify"
+                    />
+                    <SankeyChart.Tooltip>
+                      {renderJourneyTooltip}
+                    </SankeyChart.Tooltip>
+                    <SankeyChart.EmptyState>
+                      {singleStepOnly ? (
+                        <Flex
+                          flexDirection="column"
+                          alignItems="center"
+                          justifyContent="center"
+                          gap={12}
+                          style={{ minHeight: 520, width: "100%" }}
+                        >
+                          <Paragraph>
+                            <strong>Step 1</strong>
+                          </Paragraph>
                           <Flex
-                            key={steps[0]}
-                            flexDirection="row"
-                            alignItems="center"
-                            gap={12}
+                            flexDirection="column"
+                            gap={8}
+                            style={{ width: "100%", maxWidth: 576 }}
                           >
-                            <div
-                              aria-hidden="true"
-                              style={{
-                                width: 14,
-                                height: 32,
-                                flexShrink: 0,
-                                borderRadius: 2,
-                                backgroundColor:
-                                  "var(--dt-colors-theme-primary-70)",
-                              }}
-                            />
-                            <Paragraph>{steps[0]}</Paragraph>
-                            <Paragraph>
-                              {formatSessionCount(sessions)}{" "}
-                              {sessions === 1 ? "session" : "sessions"}
-                            </Paragraph>
+                            {journeyData.journeys.map(({ steps, sessions }) => (
+                              <Flex
+                                key={steps[0]}
+                                flexDirection="row"
+                                alignItems="center"
+                                gap={12}
+                              >
+                                <div
+                                  aria-hidden="true"
+                                  style={{
+                                    width: 14,
+                                    height: 32,
+                                    flexShrink: 0,
+                                    borderRadius: 2,
+                                    backgroundColor:
+                                      "var(--dt-colors-theme-primary-70)",
+                                  }}
+                                />
+                                <Paragraph>{steps[0]}</Paragraph>
+                                <Paragraph>
+                                  {formatSessionCount(sessions)}{" "}
+                                  {sessions === 1 ? "session" : "sessions"}
+                                </Paragraph>
+                              </Flex>
+                            ))}
                           </Flex>
-                        ))}
-                      </Flex>
-                    </Flex>
-                  ) : (
-                    <EmptyState size="small">
-                      <EmptyState.Visual>
-                        <EmptyState.VisualPreset
-                          context="chart"
-                          type="no-result"
-                        />
-                      </EmptyState.Visual>
-                      <EmptyState.Title>
-                        No customer journeys found
-                      </EmptyState.Title>
-                      <EmptyState.Details>
-                        Widen the timeframe or choose a different frontend.
-                      </EmptyState.Details>
-                    </EmptyState>
-                  )}
-                </SankeyChart.EmptyState>
-                <SankeyChart.ErrorState>
-                  <EmptyState size="small">
-                    <EmptyState.Visual>
-                      <EmptyState.VisualPreset
-                        context="chart"
-                        type="something-wrong"
-                      />
-                    </EmptyState.Visual>
-                    <EmptyState.Title>
-                      Unable to render the chart
-                    </EmptyState.Title>
-                    <EmptyState.Details>
-                      Check that every flow connects steps in increasing
-                      position order.
-                    </EmptyState.Details>
-                  </EmptyState>
-                </SankeyChart.ErrorState>
-              </SankeyChart>
+                        </Flex>
+                      ) : (
+                        <EmptyState size="small">
+                          <EmptyState.Visual>
+                            <EmptyState.VisualPreset
+                              context="chart"
+                              type="no-result"
+                            />
+                          </EmptyState.Visual>
+                          <EmptyState.Title>
+                            No customer journeys found
+                          </EmptyState.Title>
+                          <EmptyState.Details>
+                            Widen the timeframe or choose a different frontend.
+                          </EmptyState.Details>
+                        </EmptyState>
+                      )}
+                    </SankeyChart.EmptyState>
+                    <SankeyChart.ErrorState>
+                      <EmptyState size="small">
+                        <EmptyState.Visual>
+                          <EmptyState.VisualPreset
+                            context="chart"
+                            type="something-wrong"
+                          />
+                        </EmptyState.Visual>
+                        <EmptyState.Title>
+                          Unable to render the chart
+                        </EmptyState.Title>
+                        <EmptyState.Details>
+                          Check that every flow connects steps in increasing
+                          position order.
+                        </EmptyState.Details>
+                      </EmptyState>
+                    </SankeyChart.ErrorState>
+                  </SankeyChart>
+                </div>
+              </div>
             )}
           </Flex>
         </main>

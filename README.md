@@ -11,13 +11,14 @@ frontend selector starts empty; select a frontend before loading journeys unless
 you enter a Session ID. Choose **All Frontends** explicitly to analyze them
 together. Search the frontend dropdown to find an application by name. Changing
 the frontend or timeframe recalculates journeys automatically. Journeys use
-recorded page paths, view
-names, and UI interaction names, ordered by `start_time`. Click interactions
-(`interaction.type == "click"`) are excluded by default; enable **Include click
-interactions** at the top of the left sidebar to include them alongside the
-other steps.
+recorded page paths, view names, and UI interaction names, ordered by
+`start_time`. Wide Sankey charts can be scrolled horizontally to view all step
+columns. Click interactions (`interaction.type == "click"`) are excluded by
+default; enable **Include click interactions** at the top of the left sidebar
+to include them alongside the other steps.
 The left facet sidebar filters by Experience Score Band, Has Errors, and session
-Duration. Duration defaults to a range of `0s` through `1000h`; supported units
+Duration. Drag the divider beside it to resize the panel. Duration defaults to
+a range of `0s` through `1000h`; supported units
 are `ns`, `ms`, `s`, `m`, `h`, `d`, and `w`. The minimum cannot exceed the
 maximum; invalid ranges pause the next session query. Multiple selections
 within a facet group are combined with OR; active groups and the duration range
