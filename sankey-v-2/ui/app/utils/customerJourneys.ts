@@ -219,7 +219,7 @@ export const transformCustomerJourneys = (
           eventTypesByStep[index].forEach((eventType) =>
             addEventType(existing.eventTypes, eventType),
           );
-          userActionInstanceIdsByStep[index].forEach((instanceId) =>
+          userActionInstanceIdsByStep[index - 1].forEach((instanceId) =>
             addUserActionInstanceId(existing.userActionInstanceIds, instanceId),
           );
         } else {
@@ -230,7 +230,7 @@ export const transformCustomerJourneys = (
             sessionsReachedSource: 0,
             shareOfSource: 0,
             eventTypes: [...eventTypesByStep[index]],
-            userActionInstanceIds: [...userActionInstanceIdsByStep[index]],
+            userActionInstanceIds: [...userActionInstanceIdsByStep[index - 1]],
           });
         }
       });

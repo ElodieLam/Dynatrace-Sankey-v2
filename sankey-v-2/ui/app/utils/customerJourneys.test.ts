@@ -149,27 +149,35 @@ describe("transformCustomerJourneys", () => {
     ]);
   });
 
-  it("associates user action instance IDs with destination edges", () => {
+  it("associates user action instance IDs with source edges", () => {
     const rows: JourneySessionRecord[] = [
       {
         ...session("session-1", ["/home", "/details"]),
         steps: [
-          { start_time: 1, step_name: "/home" },
+          {
+            start_time: 1,
+            step_name: "/home",
+            step_action_instance_id: "source-action-1",
+          },
           {
             start_time: 2,
             step_name: "/details",
-            step_action_instance_id: "action-1",
+            step_action_instance_id: "destination-action-1",
           },
         ],
       },
       {
         ...session("session-2", ["/home", "/details"]),
         steps: [
-          { start_time: 1, step_name: "/home" },
+          {
+            start_time: 1,
+            step_name: "/home",
+            step_action_instance_id: "source-action-2",
+          },
           {
             start_time: 2,
             step_name: "/details",
-            step_action_instance_id: "action-2",
+            step_action_instance_id: "destination-action-2",
           },
         ],
       },
@@ -181,8 +189,8 @@ describe("transformCustomerJourneys", () => {
     });
 
     assert.deepEqual(result.edges[0].userActionInstanceIds, [
-      "action-1",
-      "action-2",
+      "source-action-1",
+      "source-action-2",
     ]);
   });
 });

@@ -112,7 +112,7 @@ for both queries rather than written as a `from:` clause. When **Include click
 interactions** is enabled, the query includes all user interactions; otherwise,
 the step extraction excludes events where `interaction.type` is `"click"`.
 When a session ID is entered, the query also collects `user_action.instance_id`;
-the Sankey edge tooltip shows the ID associated with each destination event.
+the Sankey edge tooltip shows the ID associated with each source event.
 The journey query returns one row per session; the client orders collected
 steps by timestamp, groups identical paths, and selects the top 10 journeys.
 DQL's `maxResultRecords` is set by the editable record limit (1,000 by default).
