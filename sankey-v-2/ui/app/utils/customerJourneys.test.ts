@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  isSingleStepJourneySet,
   transformCustomerJourneys,
   type JourneySessionRecord,
 } from "./customerJourneys";
@@ -60,6 +61,23 @@ describe("transformCustomerJourneys", () => {
     assert.equal(sharedEdge?.value, 3);
     assert.equal(sharedEdge?.sessionsReachedSource, 3);
     assert.equal(sharedEdge?.shareOfSource, 1);
+  });
+
+  it("identifies datasets containing only one-step journeys", () => {
+    const options = { maxSteps: 8, collapseConsecutiveDuplicates: false };
+    const oneStepJourneys = transformCustomerJourneys(
+      [session("session-1", ["/home"]), session("session-2", ["/search"])],
+      options,
+    );
+    const emptyJourneys = transformCustomerJourneys([], options);
+    const multiStepJourneys = transformCustomerJourneys(
+      [session("session-3", ["/home", "/search"])],
+      options,
+    );
+
+    assert.equal(isSingleStepJourneySet(oneStepJourneys), true);
+    assert.equal(isSingleStepJourneySet(emptyJourneys), false);
+    assert.equal(isSingleStepJourneySet(multiStepJourneys), false);
   });
 
   it("preserves consecutive duplicates unless the collapse option is enabled", () => {

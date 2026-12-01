@@ -1,7 +1,13 @@
 import React from "react";
 
 import { Accordion } from "@dynatrace/strato-components/content";
-import { Checkbox, SearchInput } from "@dynatrace/strato-components/forms";
+import {
+  Checkbox,
+  FormField,
+  Label,
+  SearchInput,
+  TextInput,
+} from "@dynatrace/strato-components/forms";
 import { Flex } from "@dynatrace/strato-components/layouts";
 import {
   errorStates,
@@ -31,6 +37,7 @@ const scoreBandPresentation: Record<
 type SessionFiltersSidebarProps = {
   value: SessionFacetFilters;
   onChange: (value: SessionFacetFilters) => void;
+  durationRangeError: string | null;
 };
 
 const experienceScoreBandOptions = experienceScoreBands.map((value) => ({
@@ -52,6 +59,7 @@ const toggleValue = <T extends string>(selected: T[], value: T): T[] =>
 export const SessionFiltersSidebar = ({
   value,
   onChange,
+  durationRangeError,
 }: SessionFiltersSidebarProps) => {
   const [search, setSearch] = React.useState("");
   const normalizedSearch = search.trim().toLowerCase();
@@ -59,6 +67,8 @@ export const SessionFiltersSidebar = ({
     text.toLowerCase().includes(normalizedSearch);
   const scoreGroupMatches = matchesSearch("Experience Score Band");
   const errorGroupMatches = matchesSearch("Has Errors");
+  const durationGroupMatches =
+    matchesSearch("Duration") || matchesSearch("Min") || matchesSearch("Max");
   const visibleScoreOptions = experienceScoreBandOptions.filter(
     ({ label }) => scoreGroupMatches || matchesSearch(label),
   );
@@ -73,6 +83,8 @@ export const SessionFiltersSidebar = ({
     normalizedSearch.length === 0 ||
     errorGroupMatches ||
     visibleErrorOptions.length > 0;
+  const showDurationGroup =
+    normalizedSearch.length === 0 || durationGroupMatches;
 
   return (
     <Flex flexDirection="column" gap={4}>
@@ -84,7 +96,11 @@ export const SessionFiltersSidebar = ({
         onChange={setSearch}
       />
       <Accordion
-        defaultExpanded={["experience-score-band", "has-errors"]}
+        defaultExpanded={[
+          "experience-score-band",
+          "has-errors",
+          "session-duration",
+        ]}
         multiple
         size="condensed"
         triggerPosition="start"
@@ -159,6 +175,52 @@ export const SessionFiltersSidebar = ({
                     {label}
                   </Checkbox>
                 ))}
+              </Flex>
+            </Accordion.SectionContent>
+          </Accordion.Section>
+        )}
+        {showDurationGroup && (
+          <Accordion.Section id="session-duration">
+            <Accordion.SectionLabel>Duration</Accordion.SectionLabel>
+            <Accordion.SectionContent>
+              <Flex flexDirection="column" gap={8}>
+                <Flex flexDirection="row" gap={8}>
+                  <div style={{ flex: "1 1 0", minWidth: 0 }}>
+                    <FormField>
+                      <Label>Min</Label>
+                      <TextInput
+                        name="session-duration-min"
+                        value={value.durationRange.min}
+                        placeholder="0s"
+                        onChange={(min) =>
+                          onChange({
+                            ...value,
+                            durationRange: { ...value.durationRange, min },
+                          })
+                        }
+                      />
+                    </FormField>
+                  </div>
+                  <div style={{ flex: "1 1 0", minWidth: 0 }}>
+                    <FormField>
+                      <Label>Max</Label>
+                      <TextInput
+                        name="session-duration-max"
+                        value={value.durationRange.max}
+                        placeholder="1000h"
+                        onChange={(max) =>
+                          onChange({
+                            ...value,
+                            durationRange: { ...value.durationRange, max },
+                          })
+                        }
+                      />
+                    </FormField>
+                  </div>
+                </Flex>
+                {durationRangeError && (
+                  <div role="alert">{durationRangeError}</div>
+                )}
               </Flex>
             </Accordion.SectionContent>
           </Accordion.Section>

@@ -7,17 +7,20 @@ Sankey chart.
 
 Open **Sankey Chart** in the app navigation to inspect the 10 most common
 complete customer journeys from RUM `user.sessions` and `user.events`. The
-frontend selector starts empty, and session selection waits until you select a
-frontend. Choose **All Frontends** explicitly to analyze them together. Search
-the frontend dropdown to find an application by name. Changing the frontend or
-timeframe recalculates the journeys. Journeys use recorded page paths, view
+frontend selector starts empty; select a frontend before loading journeys unless
+you enter a Session ID. Choose **All Frontends** explicitly to analyze them
+together. Search the frontend dropdown to find an application by name. Changing
+the frontend or timeframe recalculates the journeys. Journeys use recorded page paths, view
 names, and UI interaction names, ordered by `start_time`. Click interactions
 (`interaction.type == "click"`) are excluded by default; enable **Include click
 interactions** at the top of the left sidebar to include them alongside the
 other steps.
-The left facet sidebar filters by Experience Score Band and Has Errors. Multiple
-selections within a group are combined with OR; active groups are combined with
-AND. Facet changes immediately rerun the session selection.
+The left facet sidebar filters by Experience Score Band, Has Errors, and session
+Duration. Duration defaults to a range of `0s` through `1000h`; supported units
+are `ns`, `ms`, `s`, `m`, `h`, `d`, and `w`. The minimum cannot exceed the
+maximum; invalid ranges pause the session query. Multiple selections within a
+facet group are combined with OR; active groups and the duration range are
+combined with AND. Filter changes immediately rerun the session selection.
 The default path cap is 8 steps; set **Maximum steps** below the sidebar toggles.
 Consecutive duplicates are preserved unless **Collapse consecutive duplicate
 steps** is enabled.
@@ -31,14 +34,16 @@ ordered by `start_time`.
 
 Frontend options are fetched from Smartscape `FRONTEND` nodes. After a
 frontend is selected, one DQL query fetches matching `user.sessions` first,
-then joins `user.events` by session ID. The selected frontend is filtered through
-`dt.smartscape.frontend`; the optional session ID is applied to the session
-selection. **All frontends** includes sessions from every application. The
+then joins `user.events` by session ID. Without a Session ID, the selected
+frontend is filtered through `dt.smartscape.frontend` and active sidebar filters
+are applied. **All frontends** includes sessions from every application. The
 frontend list is re-queried whenever the timeframe changes.
 
 The chart filter bar also accepts an optional exact `dt.rum.session.id`.
-Leaving it blank includes all sessions for the selected frontend; entering an
-ID narrows the journey query to that session.
+Leaving it blank includes sessions for the selected frontend. Entering an ID
+queries that session directly while still respecting the selected frontend and
+timeframe. It bypasses the sidebar facet filters and sampling. With no frontend
+selected, the session ID can match any frontend.
 
 The timeframe selector is at the top right of the page. The **Query limits**
 accordion above the Sankey contains the query limits, including
@@ -69,17 +74,18 @@ smartscapeNodes FRONTEND
 ```
 
 After a frontend is selected, a single query fetches sessions first, then joins
-their journey events. The frontend, optional session-ID, and active facet
-filters are applied to `user.sessions` before deduplication and the session
-limit. Selected Experience Score Bands are ORed together; selected Has Errors
-options are ORed together, and the two groups are ANDed. The example uses a
-1-in-10 session sampling ratio and a 1,000-session selection limit:
+their journey events. The frontend and active sidebar filters are applied to
+`user.sessions` before deduplication and the session limit. Selected Experience
+Score Bands are ORed together; selected Has Errors options are ORed together;
+the active groups and duration range are ANDed. The example uses a `0s` to
+`1000h` duration range, a 1-in-10 session sampling ratio, and a 1,000-session
+selection limit:
 
 ```dql
 fetch user.sessions, scanLimitGBytes: 100, samplingRatio: 10
 | filter isNotNull(dt.smartscape.frontend) and isNotNull(dt.rum.session.id)
 | filter dt.smartscape.frontend == array(toSmartscapeId("<selected frontend ID>"))
-| filter dt.rum.session.id == "<entered session ID>"
+| filter duration >= 0s and duration <= 1000h
 | fields session_id = dt.rum.session.id
 | dedup session_id
 | sort session_id
@@ -131,10 +137,11 @@ fetch user.sessions, scanLimitGBytes: 100, samplingRatio: 10
     total_steps = right.total_steps
 ```
 
-Omit the frontend filter when **All frontends** is selected, and omit the
-session-ID filter when the input is blank. The query also collects
-`user_action.instance_id` when a session ID is entered; the Sankey edge tooltip
-shows the ID associated with each source event.
+Omit the frontend filter when **All frontends** is selected. When a session ID
+is entered, apply it alongside the selected frontend filter, omit sidebar
+filters, and use `samplingRatio: 1`; the selected timeframe still applies. The
+query also collects `user_action.instance_id` for that session, and the Sankey
+edge tooltip shows IDs associated with source events.
 
 The selected timeframe is passed through the `useDql` timeframe options rather
 than written as a `from:` clause. The configured read and result-size limits
@@ -154,7 +161,9 @@ DQL's `maxResultRecords` is set by the editable record limit (1,000 by default).
 The ranked list shows the dominant path and the session totals for the top 10.
 The Sankey chart aggregates only those journeys, preserves loops with
 position-specific node IDs, and shows transition counts and source continuation
-shares in tooltips. Edge tooltips show `navigation.type` or `interaction.type`
+shares in tooltips. If all journeys contain one step, a single-column Sankey
+view shows those step nodes and their session counts instead of an empty state.
+Edge tooltips show `navigation.type` or `interaction.type`
 from the destination event when that value is available; if journeys with the
 same labeled path have different event types, all observed types are listed.
 

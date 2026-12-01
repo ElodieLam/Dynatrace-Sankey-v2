@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { useDql } from "@dynatrace-sdk/react-hooks";
 import { _SankeyChart as SankeyChart } from "@dynatrace/strato-components/charts";
@@ -27,9 +27,12 @@ import { SessionFiltersSidebar } from "../components/SessionFiltersSidebar";
 import { logDqlQuery, logDqlQueryResult } from "../utils/logDqlQuery";
 import {
   buildSessionFacetFilter,
+  defaultSessionDurationRange,
+  getDurationRangeError,
   type SessionFacetFilters,
 } from "../utils/sessionFacetFilters";
 import {
+  isSingleStepJourneySet,
   transformCustomerJourneys,
   type JourneySessionRecord,
 } from "../utils/customerJourneys";
@@ -71,27 +74,33 @@ const buildJourneyQuery = (
   maxSessionRecords: number,
   sessionFacetFilters: SessionFacetFilters,
 ) => {
+  const hasSessionIdFilter = sessionId.trim().length > 0;
   const frontendFilter =
     frontendId === allFrontends
       ? ""
       : `| filter dt.smartscape.frontend == array(toSmartscapeId("${escapeDqlString(frontendId)}"))\n`;
-  const sessionFilter = sessionId.trim()
+  const sessionFacetFilter = buildSessionFacetFilter(
+    sessionFacetFilters,
+    hasSessionIdFilter,
+  );
+  const sessionIdPredicate = hasSessionIdFilter
     ? `| filter dt.rum.session.id == "${escapeDqlString(sessionId.trim())}"\n`
     : "";
-  const sessionFacetFilter = buildSessionFacetFilter(sessionFacetFilters);
-  const actionInstanceField = sessionId.trim()
+  const sessionFilters = `| filter isNotNull(dt.smartscape.frontend) and isNotNull(dt.rum.session.id)
+${frontendFilter}${sessionIdPredicate}${sessionFacetFilter}`;
+  const actionInstanceField = hasSessionIdFilter
     ? "step_action_instance_id = user_action.instance_id,\n    "
     : "";
-  const actionInstanceRecordField = sessionId.trim()
+  const actionInstanceRecordField = hasSessionIdFilter
     ? ", step_action_instance_id"
     : "";
+  const samplingRatio = hasSessionIdFilter ? 1 : sessionSamplingRatio;
   const interactionCondition = includeClickInteractions
     ? "characteristics.has_user_interaction == true"
     : `characteristics.has_user_interaction == true and coalesce(interaction.type, "") != "click"`;
 
-  return `fetch user.sessions, scanLimitGBytes: ${scanLimitGBytes}, samplingRatio: ${sessionSamplingRatio}
-| filter isNotNull(dt.smartscape.frontend) and isNotNull(dt.rum.session.id)
-${frontendFilter}${sessionFilter}${sessionFacetFilter}| fields session_id = dt.rum.session.id
+  return `fetch user.sessions, scanLimitGBytes: ${scanLimitGBytes}, samplingRatio: ${samplingRatio}
+${sessionFilters}| fields session_id = dt.rum.session.id
 | dedup session_id
 | sort session_id
 | limit ${maxSessionRecords}
@@ -192,6 +201,7 @@ export const Sankey = () => {
     useState<SessionFacetFilters>({
       experienceScoreBands: [],
       errorStates: [],
+      durationRange: { ...defaultSessionDurationRange },
     });
   const [queryLimitInputs, setQueryLimitInputs] = useState(
     defaultQueryLimitInputs,
@@ -200,7 +210,16 @@ export const Sankey = () => {
   const [samplingRatio, setSamplingRatio] = useState(10);
   const [collapseConsecutiveDuplicates, setCollapseConsecutiveDuplicates] =
     useState(false);
+  const hasSessionIdFilter = selectedSessionId.trim().length > 0;
   const scanLimitGBytes = parsePositiveNumber(queryLimitInputs.scanLimitGBytes);
+  const durationRangeError = getDurationRangeError(
+    sessionFacetFilters.durationRange,
+  );
+  const activeDurationRangeError = hasSessionIdFilter
+    ? null
+    : durationRangeError;
+  const shouldLoadJourneys =
+    selectedFrontend !== noFrontendSelected || hasSessionIdFilter;
 
   const queryLimits = useMemo(() => {
     const readDataGb = parsePositiveNumber(queryLimitInputs.readDataGb);
@@ -236,15 +255,16 @@ export const Sankey = () => {
     }),
     [timeframe.from.absoluteDate, timeframe.to.absoluteDate],
   );
+  const previousFrontendTimeframe = useRef(timeframeOptions);
   const {
     data: frontendData,
     error: frontendError,
     isLoading: frontendsLoading,
     isFetching: frontendsFetching,
+    forceRefetch: refreshFrontends,
   } = useDql<FrontendRecord>(
     {
       query: frontendsQuery,
-      ...timeframeOptions,
       ...queryLimits,
     },
     { enabled: queryLimits !== null },
@@ -284,34 +304,51 @@ export const Sankey = () => {
     },
     {
       enabled:
-        selectedFrontend !== noFrontendSelected &&
-        queryLimits !== null,
+        shouldLoadJourneys &&
+        queryLimits !== null &&
+        activeDurationRangeError === null,
     },
   );
 
   useEffect(() => {
-    logDqlQuery(frontendsQuery, timeframeOptions);
-  }, [timeframeOptions]);
+    logDqlQuery(frontendsQuery);
+  }, []);
+  useEffect(() => {
+    if (previousFrontendTimeframe.current === timeframeOptions) return;
+
+    previousFrontendTimeframe.current = timeframeOptions;
+    if (queryLimits !== null) {
+      logDqlQuery(frontendsQuery);
+      void refreshFrontends();
+    }
+  }, [queryLimits, refreshFrontends, timeframeOptions]);
   useEffect(() => {
     if (frontendData && !frontendError && !frontendsFetching) {
       logDqlQueryResult("Frontend options", frontendData);
     }
   }, [frontendData, frontendError, frontendsFetching]);
   useEffect(() => {
-    if (selectedFrontend !== noFrontendSelected) {
+    if (shouldLoadJourneys) {
       logDqlQuery(journeyQuery, timeframeOptions);
     }
-  }, [journeyQuery, selectedFrontend, timeframeOptions]);
+  }, [journeyQuery, shouldLoadJourneys, timeframeOptions]);
   useEffect(() => {
     if (
-      selectedFrontend !== noFrontendSelected &&
+      shouldLoadJourneys &&
+      activeDurationRangeError === null &&
       sessionData &&
       !sessionError &&
       !sessionsFetching
     ) {
       logDqlQueryResult("Customer journeys", sessionData);
     }
-  }, [selectedFrontend, sessionData, sessionError, sessionsFetching]);
+  }, [
+    activeDurationRangeError,
+    shouldLoadJourneys,
+    sessionData,
+    sessionError,
+    sessionsFetching,
+  ]);
 
   const handleFilterBarChange = (values: FilterItemValues) => {
     const frontend = values.frontend?.value;
@@ -325,8 +362,9 @@ export const Sankey = () => {
 
   const frontendOptions = frontendData?.records ?? [];
   const sessionRecords =
-    selectedFrontend === noFrontendSelected ||
+    (!hasSessionIdFilter && selectedFrontend === noFrontendSelected) ||
     queryLimits === null ||
+    activeDurationRangeError !== null ||
     sessionsLoading ||
     sessionsFetching ||
     sessionError
@@ -340,12 +378,13 @@ export const Sankey = () => {
       }),
     [collapseConsecutiveDuplicates, maxSteps, sessionRecords],
   );
-  const error = frontendError ?? (selectedFrontend ? sessionError : null);
+  const error = hasSessionIdFilter
+    ? sessionError
+    : frontendError ?? (selectedFrontend ? sessionError : null);
   const isLoading =
     queryLimits !== null &&
-    (frontendsLoading ||
-      (selectedFrontend !== noFrontendSelected &&
-        (sessionsLoading || sessionsFetching)));
+    ((!hasSessionIdFilter && frontendsLoading) ||
+      (shouldLoadJourneys && (sessionsLoading || sessionsFetching)));
   const maxJourneyRecords = queryLimits?.maxResultRecords;
   const selectedFrontendLabel =
     selectedFrontend === noFrontendSelected
@@ -374,6 +413,7 @@ export const Sankey = () => {
   const truncatedSessionCount = sessionRecords.filter(
     ({ steps, total_steps }) => total_steps > steps.length,
   ).length;
+  const singleStepOnly = isSingleStepJourneySet(journeyData);
 
   const renderJourneyTooltip = (
     payload: Parameters<
@@ -525,6 +565,7 @@ export const Sankey = () => {
             <SessionFiltersSidebar
               value={sessionFacetFilters}
               onChange={setSessionFacetFilters}
+              durationRangeError={activeDurationRangeError}
             />
           </Flex>
         </aside>
@@ -555,7 +596,26 @@ export const Sankey = () => {
                   </Select.Content>
                 </Select>
               </FilterBar.Item>
-              <FilterBar.Item name="sessionId" label="Session ID">
+              <FilterBar.Item
+                name="sessionId"
+                label={
+                  <Flex flexDirection="row" alignItems="center" gap={4}>
+                    <span>Session ID</span>
+                    <InformationOverlay
+                      color="primary"
+                      aria-label="How Session ID affects filters and options"
+                    >
+                      <InformationOverlay.Content>
+                        An entered Session ID is matched exactly. The selected
+                        Frontend and timeframe, query limits, and journey
+                        display options still apply. Duration, Experience Score
+                        Band, and Has Errors filters are ignored, and session
+                        sampling is bypassed.
+                      </InformationOverlay.Content>
+                    </InformationOverlay>
+                  </Flex>
+                }
+              >
                 <TextInput
                   name="session-id-filter"
                   placeholder="Filter by session ID"
@@ -671,8 +731,10 @@ export const Sankey = () => {
             </Accordion>
             <Flex flexDirection="row" alignItems="center" gap={8}>
               <Paragraph>
-                Frontend: {selectedFrontendLabel} | Timeframe: {timeframeLabel} |
-                Sessions in top 10:{" "}
+                {hasSessionIdFilter
+                  ? `Session ID: ${selectedSessionId.trim()}`
+                  : `Frontend: ${selectedFrontendLabel}`}{" "}
+                | Timeframe: {timeframeLabel} | Sessions in top 10:{" "}
                 {formatSessionCount(journeyData.totalSessions)}
               </Paragraph>
               <InformationOverlay
@@ -742,11 +804,15 @@ export const Sankey = () => {
                   aria-label="Loading customer journeys"
                 />
                 <Paragraph>
-                  {selectedFrontend
+                  {shouldLoadJourneys
                     ? "Loading customer journeys..."
                     : "Loading frontends..."}
                 </Paragraph>
               </Flex>
+            ) : shouldLoadJourneys && activeDurationRangeError !== null ? (
+              <Paragraph>
+                Correct the duration range to load customer journeys.
+              </Paragraph>
             ) : error ? (
               <EmptyState size="small">
                 <EmptyState.Visual>
@@ -756,17 +822,21 @@ export const Sankey = () => {
                   />
                 </EmptyState.Visual>
                 <EmptyState.Title>
-                  {frontendError
+                  {!hasSessionIdFilter && frontendError
                     ? "Unable to load frontends"
                     : "Unable to load customer journeys"}
                 </EmptyState.Title>
                 <EmptyState.Details>{error.message}</EmptyState.Details>
               </EmptyState>
-            ) : selectedFrontend === noFrontendSelected ? (
+            ) : !shouldLoadJourneys ? (
               <Paragraph>Select a frontend to load customer journeys.</Paragraph>
             ) : (
               <SankeyChart
-                aria-label={`Top customer journeys for ${selectedFrontendLabel}`}
+                aria-label={`Top customer journeys for ${
+                  hasSessionIdFilter
+                    ? `session ${selectedSessionId.trim()}`
+                    : selectedFrontendLabel
+                }`}
                 edges={journeyData.edges}
                 fromAccessor="source"
                 toAccessor="target"
@@ -791,20 +861,65 @@ export const Sankey = () => {
                   {renderJourneyTooltip}
                 </SankeyChart.Tooltip>
                 <SankeyChart.EmptyState>
-                  <EmptyState size="small">
-                    <EmptyState.Visual>
-                      <EmptyState.VisualPreset
-                        context="chart"
-                        type="no-result"
-                      />
-                    </EmptyState.Visual>
-                    <EmptyState.Title>
-                      No customer journeys found
-                    </EmptyState.Title>
-                    <EmptyState.Details>
-                      Widen the timeframe or choose a different frontend.
-                    </EmptyState.Details>
-                  </EmptyState>
+                  {singleStepOnly ? (
+                    <Flex
+                      flexDirection="column"
+                      alignItems="center"
+                      justifyContent="center"
+                      gap={12}
+                      style={{ minHeight: 520, width: "100%" }}
+                    >
+                      <Paragraph>
+                        <strong>Step 1</strong>
+                      </Paragraph>
+                      <Flex
+                        flexDirection="column"
+                        gap={8}
+                        style={{ width: "100%", maxWidth: 576 }}
+                      >
+                        {journeyData.journeys.map(({ steps, sessions }) => (
+                          <Flex
+                            key={steps[0]}
+                            flexDirection="row"
+                            alignItems="center"
+                            gap={12}
+                          >
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                width: 14,
+                                height: 32,
+                                flexShrink: 0,
+                                borderRadius: 2,
+                                backgroundColor:
+                                  "var(--dt-colors-theme-primary-70)",
+                              }}
+                            />
+                            <Paragraph>{steps[0]}</Paragraph>
+                            <Paragraph>
+                              {formatSessionCount(sessions)}{" "}
+                              {sessions === 1 ? "session" : "sessions"}
+                            </Paragraph>
+                          </Flex>
+                        ))}
+                      </Flex>
+                    </Flex>
+                  ) : (
+                    <EmptyState size="small">
+                      <EmptyState.Visual>
+                        <EmptyState.VisualPreset
+                          context="chart"
+                          type="no-result"
+                        />
+                      </EmptyState.Visual>
+                      <EmptyState.Title>
+                        No customer journeys found
+                      </EmptyState.Title>
+                      <EmptyState.Details>
+                        Widen the timeframe or choose a different frontend.
+                      </EmptyState.Details>
+                    </EmptyState>
+                  )}
                 </SankeyChart.EmptyState>
                 <SankeyChart.ErrorState>
                   <EmptyState size="small">

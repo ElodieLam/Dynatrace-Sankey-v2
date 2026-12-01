@@ -268,3 +268,11 @@ export const transformCustomerJourneys = (
     totalSessions: journeys.reduce((total, journey) => total + journey.sessions, 0),
   };
 };
+
+export const isSingleStepJourneySet = ({
+  edges,
+  journeys,
+}: CustomerJourneyChartData) =>
+  edges.length === 0 &&
+  journeys.length > 0 &&
+  journeys.every(({ steps }) => steps.length === 1);
