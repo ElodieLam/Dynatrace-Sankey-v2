@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useDql } from "@dynatrace-sdk/react-hooks";
 import { _SankeyChart as SankeyChart } from "@dynatrace/strato-components/charts";
 import {
+  Accordion,
   EmptyState,
   InformationOverlay,
   ProgressCircle,
@@ -22,7 +23,12 @@ import {
 } from "@dynatrace/strato-components/forms";
 import { Flex } from "@dynatrace/strato-components/layouts";
 import { Heading, Paragraph } from "@dynatrace/strato-components/typography";
+import { SessionFiltersSidebar } from "../components/SessionFiltersSidebar";
 import { logDqlQuery, logDqlQueryResult } from "../utils/logDqlQuery";
+import {
+  buildSessionFacetFilter,
+  type SessionFacetFilters,
+} from "../utils/sessionFacetFilters";
 import {
   transformCustomerJourneys,
   type JourneySessionRecord,
@@ -63,7 +69,7 @@ const buildJourneyQuery = (
   sessionSamplingRatio: number,
   scanLimitGBytes: number,
   maxSessionRecords: number,
-  withErrors: boolean,
+  sessionFacetFilters: SessionFacetFilters,
 ) => {
   const frontendFilter =
     frontendId === allFrontends
@@ -72,9 +78,7 @@ const buildJourneyQuery = (
   const sessionFilter = sessionId.trim()
     ? `| filter dt.rum.session.id == "${escapeDqlString(sessionId.trim())}"\n`
     : "";
-  const errorFilter = withErrors
-    ? "| filter error.count > 0 or error.has_crash == true\n"
-    : "";
+  const sessionFacetFilter = buildSessionFacetFilter(sessionFacetFilters);
   const actionInstanceField = sessionId.trim()
     ? "step_action_instance_id = user_action.instance_id,\n    "
     : "";
@@ -87,7 +91,7 @@ const buildJourneyQuery = (
 
   return `fetch user.sessions, scanLimitGBytes: ${scanLimitGBytes}, samplingRatio: ${sessionSamplingRatio}
 | filter isNotNull(dt.smartscape.frontend) and isNotNull(dt.rum.session.id)
-${frontendFilter}${sessionFilter}${errorFilter}| fields session_id = dt.rum.session.id
+${frontendFilter}${sessionFilter}${sessionFacetFilter}| fields session_id = dt.rum.session.id
 | dedup session_id
 | sort session_id
 | limit ${maxSessionRecords}
@@ -184,11 +188,15 @@ export const Sankey = () => {
   const [maxSteps, setMaxSteps] = useState(8);
   const [includeClickInteractions, setIncludeClickInteractions] =
     useState(false);
-  const [withErrors, setWithErrors] = useState(false);
+  const [sessionFacetFilters, setSessionFacetFilters] =
+    useState<SessionFacetFilters>({
+      experienceScoreBands: [],
+      errorStates: [],
+    });
   const [queryLimitInputs, setQueryLimitInputs] = useState(
     defaultQueryLimitInputs,
   );
-  const [samplingEnabled, setSamplingEnabled] = useState(false);
+  const [samplingEnabled, setSamplingEnabled] = useState(true);
   const [samplingRatio, setSamplingRatio] = useState(10);
   const [collapseConsecutiveDuplicates, setCollapseConsecutiveDuplicates] =
     useState(false);
@@ -250,7 +258,7 @@ export const Sankey = () => {
         samplingEnabled ? samplingRatio : 1,
         scanLimitGBytes ?? 100,
         queryLimits?.maxResultRecords ?? 1,
-        withErrors,
+        sessionFacetFilters,
       ),
     [
       includeClickInteractions,
@@ -260,7 +268,7 @@ export const Sankey = () => {
       scanLimitGBytes,
       selectedFrontend,
       selectedSessionId,
-      withErrors,
+      sessionFacetFilters,
     ],
   );
   const {
@@ -320,6 +328,7 @@ export const Sankey = () => {
     selectedFrontend === noFrontendSelected ||
     queryLimits === null ||
     sessionsLoading ||
+    sessionsFetching ||
     sessionError
       ? emptySessionRecords
       : sessionData?.records ?? emptySessionRecords;
@@ -335,7 +344,8 @@ export const Sankey = () => {
   const isLoading =
     queryLimits !== null &&
     (frontendsLoading ||
-      (selectedFrontend !== noFrontendSelected && sessionsLoading));
+      (selectedFrontend !== noFrontendSelected &&
+        (sessionsLoading || sessionsFetching)));
   const maxJourneyRecords = queryLimits?.maxResultRecords;
   const selectedFrontendLabel =
     selectedFrontend === noFrontendSelected
@@ -424,7 +434,24 @@ export const Sankey = () => {
 
   return (
     <Flex flexDirection="column" gap={16} padding={32}>
-      <Heading level={2}>Customer Journeys</Heading>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 16,
+        }}
+      >
+        <Heading level={2}>Customer Journeys</Heading>
+        <TimeframeSelector
+          name="journey-timeframe"
+          value={timeframe}
+          onChange={(value) => {
+            if (value) setTimeframe(value);
+          }}
+        />
+      </div>
       <Flex flexDirection="row" alignItems="center" gap={8}>
         <Paragraph>
           Explore the most common complete journeys built from recorded RUM
@@ -456,18 +483,24 @@ export const Sankey = () => {
         }}
       >
         <aside
-          aria-label="Journey quick filters"
-          style={{ flex: "1 1 16rem", minWidth: 0 }}
+          aria-label="Session filters"
+          style={{ flex: "0 0 14rem", minWidth: 0 }}
         >
           <Flex flexDirection="column" gap={12}>
-            <Heading level={3}>Quick filters</Heading>
-            <TimeframeSelector
-              name="journey-timeframe"
-              value={timeframe}
-              onChange={(value) => {
-                if (value) setTimeframe(value);
-              }}
-            />
+            <Switch
+              name="include-click-interactions"
+              value={includeClickInteractions}
+              onChange={setIncludeClickInteractions}
+            >
+              Include click interactions
+            </Switch>
+            <Switch
+              name="collapse-consecutive-duplicates"
+              value={collapseConsecutiveDuplicates}
+              onChange={setCollapseConsecutiveDuplicates}
+            >
+              Collapse consecutive duplicate steps
+            </Switch>
             <FormField>
               <Label>Maximum steps</Label>
               <Select
@@ -489,118 +522,10 @@ export const Sankey = () => {
                 </Select.Content>
               </Select>
             </FormField>
-            <Switch
-              name="include-click-interactions"
-              value={includeClickInteractions}
-              onChange={setIncludeClickInteractions}
-            >
-              Include click interactions
-            </Switch>
-            <Switch
-              name="with-errors"
-              value={withErrors}
-              onChange={setWithErrors}
-            >
-              With errors
-            </Switch>
-            <Switch
-              name="collapse-consecutive-duplicates"
-              value={collapseConsecutiveDuplicates}
-              onChange={setCollapseConsecutiveDuplicates}
-            >
-              Collapse consecutive duplicate steps
-            </Switch>
-
-            <Heading level={3}>Query limits</Heading>
-            <FormField>
-              <Label>scanLimitGBytes (GB)</Label>
-              <TextInput
-                name="scan-limit-gbytes"
-                value={queryLimitInputs.scanLimitGBytes}
-                onChange={(value) =>
-                  setQueryLimitInputs((current) => ({
-                    ...current,
-                    scanLimitGBytes: value,
-                  }))
-                }
-              />
-            </FormField>
-            <FormField>
-              <Label>Read data limit (GB)</Label>
-              <TextInput
-                name="read-data-limit"
-                value={queryLimitInputs.readDataGb}
-                onChange={(value) =>
-                  setQueryLimitInputs((current) => ({
-                    ...current,
-                    readDataGb: value,
-                  }))
-                }
-              />
-            </FormField>
-            <FormField>
-              <Label>Record limit</Label>
-              <TextInput
-                name="record-limit"
-                value={queryLimitInputs.recordLimit}
-                onChange={(value) =>
-                  setQueryLimitInputs((current) => ({
-                    ...current,
-                    recordLimit: value,
-                  }))
-                }
-              />
-            </FormField>
-            <FormField>
-              <Label>Result size limit (MB)</Label>
-              <TextInput
-                name="result-size-limit"
-                value={queryLimitInputs.resultSizeMb}
-                onChange={(value) =>
-                  setQueryLimitInputs((current) => ({
-                    ...current,
-                    resultSizeMb: value,
-                  }))
-                }
-              />
-            </FormField>
-            <Switch
-              name="sampling-enabled"
-              value={samplingEnabled}
-              onChange={setSamplingEnabled}
-            >
-              Sampling
-            </Switch>
-            {samplingEnabled && (
-              <FormField>
-                <Label>Sampling rate (1 in N)</Label>
-                <Select
-                  name="sampling-rate"
-                  value={String(samplingRatio)}
-                  onChange={(value) => {
-                    const nextRatio = Number(value);
-                    if (samplingRatioOptions.includes(nextRatio)) {
-                      setSamplingRatio(nextRatio);
-                    }
-                  }}
-                >
-                  <Select.Content>
-                    {samplingRatioOptions.map((ratio) => (
-                      <Select.Option key={ratio} value={String(ratio)}>
-                        1 in {formatSessionCount(ratio)}
-                      </Select.Option>
-                    ))}
-                  </Select.Content>
-                </Select>
-              </FormField>
-            )}
-            {queryLimits === null && (
-              <Paragraph>
-                Enter positive numbers for all query limits; the record limit
-                must be a whole number. Queries are paused until the values are
-                valid.
-              </Paragraph>
-            )}
+            <SessionFiltersSidebar
+              value={sessionFacetFilters}
+              onChange={setSessionFacetFilters}
+            />
           </Flex>
         </aside>
 
@@ -639,6 +564,111 @@ export const Sankey = () => {
                 />
               </FilterBar.Item>
             </FilterBar>
+            <Accordion
+              size="condensed"
+              triggerPosition="start"
+              showDividers={false}
+            >
+              <Accordion.Section id="query-limits">
+                <Accordion.SectionLabel>Query limits</Accordion.SectionLabel>
+                <Accordion.SectionContent>
+                  <Flex flexDirection="column" gap={12}>
+                    <FormField>
+                      <Label>scanLimitGBytes (GB)</Label>
+                      <TextInput
+                        name="scan-limit-gbytes"
+                        value={queryLimitInputs.scanLimitGBytes}
+                        onChange={(value) =>
+                          setQueryLimitInputs((current) => ({
+                            ...current,
+                            scanLimitGBytes: value,
+                          }))
+                        }
+                      />
+                    </FormField>
+                    <FormField>
+                      <Label>Read data limit (GB)</Label>
+                      <TextInput
+                        name="read-data-limit"
+                        value={queryLimitInputs.readDataGb}
+                        onChange={(value) =>
+                          setQueryLimitInputs((current) => ({
+                            ...current,
+                            readDataGb: value,
+                          }))
+                        }
+                      />
+                    </FormField>
+                    <FormField>
+                      <Label>Record limit</Label>
+                      <TextInput
+                        name="record-limit"
+                        value={queryLimitInputs.recordLimit}
+                        onChange={(value) =>
+                          setQueryLimitInputs((current) => ({
+                            ...current,
+                            recordLimit: value,
+                          }))
+                        }
+                      />
+                    </FormField>
+                    <FormField>
+                      <Label>Result size limit (MB)</Label>
+                      <TextInput
+                        name="result-size-limit"
+                        value={queryLimitInputs.resultSizeMb}
+                        onChange={(value) =>
+                          setQueryLimitInputs((current) => ({
+                            ...current,
+                            resultSizeMb: value,
+                          }))
+                        }
+                      />
+                    </FormField>
+                    <Switch
+                      name="sampling-enabled"
+                      value={samplingEnabled}
+                      onChange={setSamplingEnabled}
+                    >
+                      Sampling
+                    </Switch>
+                    {samplingEnabled && (
+                      <FormField>
+                        <Label>Sampling rate (1 in N)</Label>
+                        <Select
+                          name="sampling-rate"
+                          value={String(samplingRatio)}
+                          onChange={(value) => {
+                            const nextRatio = Number(value);
+                            if (samplingRatioOptions.includes(nextRatio)) {
+                              setSamplingRatio(nextRatio);
+                            }
+                          }}
+                        >
+                          <Select.Content>
+                            {samplingRatioOptions.map((ratio) => (
+                              <Select.Option
+                                key={ratio}
+                                value={String(ratio)}
+                              >
+                                1 in {formatSessionCount(ratio)}
+                              </Select.Option>
+                            ))}
+                          </Select.Content>
+                        </Select>
+                      </FormField>
+                    )}
+                    {queryLimits === null && (
+                      <Paragraph>
+                        Enter positive numbers for all query limits; the record
+                        limit must be a whole number. Queries are paused until
+                        the values are valid.
+                      </Paragraph>
+                    )}
+                  </Flex>
+                </Accordion.SectionContent>
+              </Accordion.Section>
+            </Accordion>
             <Flex flexDirection="row" alignItems="center" gap={8}>
               <Paragraph>
                 Frontend: {selectedFrontendLabel} | Timeframe: {timeframeLabel} |

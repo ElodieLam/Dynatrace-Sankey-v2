@@ -5,7 +5,7 @@
   "scripts": {
     "build": "dt-app build --optimize --enable-code-splitting",
     "start": "dt-app dev --hmr",
-    "test": "tsx --test ui/app/utils/customerJourneys.test.ts",
+    "test": "tsx --test ui/app/utils/customerJourneys.test.ts ui/app/utils/sessionFacetFilters.test.ts",
     "create:function": "dt-app function create",
     "create:action": "dt-app action create",
     "uninstall": "dt-app uninstall",

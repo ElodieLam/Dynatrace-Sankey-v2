@@ -1,0 +1,169 @@
+import React from "react";
+
+import { Accordion } from "@dynatrace/strato-components/content";
+import { Checkbox, SearchInput } from "@dynatrace/strato-components/forms";
+import { Flex } from "@dynatrace/strato-components/layouts";
+import {
+  errorStates,
+  experienceScoreBands,
+  type ErrorState,
+  type ExperienceScoreBand,
+  type SessionFacetFilters,
+} from "../utils/sessionFacetFilters";
+
+const scoreBandPresentation: Record<
+  ExperienceScoreBand,
+  { label: string; color: string }
+> = {
+  excellent: {
+    label: "Excellent",
+    color: "var(--dt-colors-theme-success-70)",
+  },
+  good: { label: "Good", color: "var(--dt-colors-theme-success-80)" },
+  fair: { label: "Fair", color: "var(--dt-colors-theme-warning-70)" },
+  poor: { label: "Poor", color: "var(--dt-colors-text-warning-default)" },
+  unacceptable: {
+    label: "Unacceptable",
+    color: "var(--dt-colors-theme-critical-70)",
+  },
+};
+
+type SessionFiltersSidebarProps = {
+  value: SessionFacetFilters;
+  onChange: (value: SessionFacetFilters) => void;
+};
+
+const experienceScoreBandOptions = experienceScoreBands.map((value) => ({
+  value,
+  ...scoreBandPresentation[value],
+}));
+const errorOptions: { value: ErrorState; label: string }[] = errorStates.map(
+  (value) => ({
+    value,
+    label: value === "withErrors" ? "With Errors" : "Without Errors",
+  }),
+);
+
+const toggleValue = <T extends string>(selected: T[], value: T): T[] =>
+  selected.includes(value)
+    ? selected.filter((item) => item !== value)
+    : [...selected, value];
+
+export const SessionFiltersSidebar = ({
+  value,
+  onChange,
+}: SessionFiltersSidebarProps) => {
+  const [search, setSearch] = React.useState("");
+  const normalizedSearch = search.trim().toLowerCase();
+  const matchesSearch = (text: string) =>
+    text.toLowerCase().includes(normalizedSearch);
+  const scoreGroupMatches = matchesSearch("Experience Score Band");
+  const errorGroupMatches = matchesSearch("Has Errors");
+  const visibleScoreOptions = experienceScoreBandOptions.filter(
+    ({ label }) => scoreGroupMatches || matchesSearch(label),
+  );
+  const visibleErrorOptions = errorOptions.filter(
+    ({ label }) => errorGroupMatches || matchesSearch(label),
+  );
+  const showScoreGroup =
+    normalizedSearch.length === 0 ||
+    scoreGroupMatches ||
+    visibleScoreOptions.length > 0;
+  const showErrorGroup =
+    normalizedSearch.length === 0 ||
+    errorGroupMatches ||
+    visibleErrorOptions.length > 0;
+
+  return (
+    <Flex flexDirection="column" gap={4}>
+      <SearchInput
+        name="session-facet-search"
+        aria-label="Search facets"
+        placeholder="Search facets"
+        value={search}
+        onChange={setSearch}
+      />
+      <Accordion
+        defaultExpanded={["experience-score-band", "has-errors"]}
+        multiple
+        size="condensed"
+        triggerPosition="start"
+        showDividers={false}
+      >
+        {showScoreGroup && (
+          <Accordion.Section id="experience-score-band">
+            <Accordion.SectionLabel>
+              Experience Score Band
+            </Accordion.SectionLabel>
+            <Accordion.SectionContent>
+              <Flex
+                flexDirection="column"
+                gap={4}
+                style={{ paddingInlineStart: 8 }}
+              >
+                {visibleScoreOptions.map(({ value: band, label, color }) => (
+                  <Checkbox
+                    key={band}
+                    name={`experience-score-band-${band}`}
+                    value={value.experienceScoreBands.includes(band)}
+                    onChange={() =>
+                      onChange({
+                        ...value,
+                        experienceScoreBands: toggleValue(
+                          value.experienceScoreBands,
+                          band,
+                        ),
+                      })
+                    }
+                  >
+                    <Flex alignItems="center" gap={8}>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 10,
+                          height: 10,
+                          flexShrink: 0,
+                          borderRadius: "50%",
+                          backgroundColor: color,
+                        }}
+                      />
+                      {label}
+                    </Flex>
+                  </Checkbox>
+                ))}
+              </Flex>
+            </Accordion.SectionContent>
+          </Accordion.Section>
+        )}
+        {showErrorGroup && (
+          <Accordion.Section id="has-errors">
+            <Accordion.SectionLabel>Has Errors</Accordion.SectionLabel>
+            <Accordion.SectionContent>
+              <Flex
+                flexDirection="column"
+                gap={4}
+                style={{ paddingInlineStart: 8 }}
+              >
+                {visibleErrorOptions.map(({ value: errorState, label }) => (
+                  <Checkbox
+                    key={errorState}
+                    name={`session-errors-${errorState}`}
+                    value={value.errorStates.includes(errorState)}
+                    onChange={() =>
+                      onChange({
+                        ...value,
+                        errorStates: toggleValue(value.errorStates, errorState),
+                      })
+                    }
+                  >
+                    {label}
+                  </Checkbox>
+                ))}
+              </Flex>
+            </Accordion.SectionContent>
+          </Accordion.Section>
+        )}
+      </Accordion>
+    </Flex>
+  );
+};

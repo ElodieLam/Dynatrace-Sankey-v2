@@ -13,11 +13,14 @@ the frontend dropdown to find an application by name. Changing the frontend or
 timeframe recalculates the journeys. Journeys use recorded page paths, view
 names, and UI interaction names, ordered by `start_time`. Click interactions
 (`interaction.type == "click"`) are excluded by default; enable **Include click
-interactions** in the quick filters to include them alongside the other steps.
-Enable **With errors** to keep only sessions where `error.count > 0` or
-`error.has_crash == true`.
-The default path cap is 8 steps, and consecutive duplicates are preserved
-unless **Collapse consecutive duplicate steps** is enabled.
+interactions** at the top of the left sidebar to include them alongside the
+other steps.
+The left facet sidebar filters by Experience Score Band and Has Errors. Multiple
+selections within a group are combined with OR; active groups are combined with
+AND. Facet changes immediately rerun the session selection.
+The default path cap is 8 steps; set **Maximum steps** below the sidebar toggles.
+Consecutive duplicates are preserved unless **Collapse consecutive duplicate
+steps** is enabled.
 
 Each event is converted to at most one named step: navigation or page-summary
 events use `page.url.path`; view-summary events use `view.name`; other user
@@ -37,17 +40,17 @@ The chart filter bar also accepts an optional exact `dt.rum.session.id`.
 Leaving it blank includes all sessions for the selected frontend; entering an
 ID narrows the journey query to that session.
 
-The page places quick filters to the left of the Sankey. Query limits can be
-edited in the sidebar: `scanLimitGBytes` (GB), read data (GB), records, and
-result size (MB). Defaults are 100 GB for `scanLimitGBytes`, 500 GB for
-**Read data limit**, 1,000 records, and 1 MB result size. The record limit must
-be a whole number; all limits must be positive. Invalid values pause the query
-until corrected.
+The timeframe selector is at the top right of the page. The **Query limits**
+accordion above the Sankey contains the query limits, including
+`scanLimitGBytes` (GB), read data (GB), records, and result size (MB). Defaults
+are 100 GB for `scanLimitGBytes`, 500 GB for **Read data limit**, 1,000 records,
+and 1 MB result size. The record limit must be a whole number; all limits must
+be positive. Invalid values pause the query until corrected.
 `scanLimitGBytes` is emitted in each DQL `fetch`; **Read data limit** remains
 the request-level default scan cap.
-The result-size limit is a soft cap enforced by the query API. Sampling is off
-by default; enabling the switch reveals a sampling-rate selector with 1 in 10,
-100, 1,000, or 10,000 options. The selected rate is applied to the
+The result-size limit is a soft cap enforced by the query API. Sampling defaults
+to **1 in 10**; the switch in **Query limits** can disable it, and the sampling
+rate selector offers 1 in 10, 100, 1,000, or 10,000. The selected rate is applied to the
 `user.sessions` fetch inside the query; the `user.events` fetch remains
 unsampled so selected sessions retain their available events. Sampling can
 affect which sessions are selected.
@@ -66,9 +69,11 @@ smartscapeNodes FRONTEND
 ```
 
 After a frontend is selected, a single query fetches sessions first, then joins
-their journey events. The frontend and optional session-ID filters are applied
-before the join. The example uses a 1-in-10 session sampling ratio and a
-1,000-session selection limit:
+their journey events. The frontend, optional session-ID, and active facet
+filters are applied to `user.sessions` before deduplication and the session
+limit. Selected Experience Score Bands are ORed together; selected Has Errors
+options are ORed together, and the two groups are ANDed. The example uses a
+1-in-10 session sampling ratio and a 1,000-session selection limit:
 
 ```dql
 fetch user.sessions, scanLimitGBytes: 100, samplingRatio: 10
@@ -137,9 +142,11 @@ apply to this query; the editable record limit caps the session selection and
 the final response. When **Include click interactions** is enabled, the query
 includes all user interactions; otherwise, step extraction excludes events
 where `interaction.type` is `"click"`.
-When **With errors** is enabled, the session fetch filters on
-`error.count > 0 or error.has_crash == true` before deduplicating and limiting
-the session set.
+Experience Score Band selections use `experience.score.band` values such as
+`"excellent"`, `"good"`, `"fair"`, `"poor"`, and `"unacceptable"`. **With
+Errors** matches `error.count > 0 or error.has_crash == true`; **Without
+Errors** matches the complement. Selecting both error options leaves the error
+group unfiltered.
 The DQL query returns one row per session; the client orders collected
 steps by timestamp, groups identical paths, and selects the top 10 journeys.
 DQL's `maxResultRecords` is set by the editable record limit (1,000 by default).
