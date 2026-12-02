@@ -13,9 +13,10 @@ together. Search the frontend dropdown to find an application by name. Changing
 the frontend or timeframe recalculates journeys automatically. Journeys use
 recorded page paths, view names, and UI interaction names, ordered by
 `start_time`. Wide Sankey charts can be scrolled horizontally to view all step
-columns. Click interactions (`interaction.type == "click"`) are excluded by
-default; enable **Include click interactions** at the top of the left sidebar
-to include them alongside the other steps. Click steps are labeled **Click on**
+columns. Non-navigation interactions (click, change, scroll, and other
+interaction types) are excluded by default; enable **Include non-navigation
+interactions** at the top of the left sidebar to include them alongside
+navigation and page/view summary steps. Click steps are labeled **Click on**
 followed by the step name.
 The left facet sidebar filters by Experience Score Band, Has Errors, and session
 Duration. Drag the divider beside it to resize the panel. Duration defaults to
@@ -127,7 +128,7 @@ fetch user.sessions, scanLimitGBytes: 100, samplingRatio: 10
         page.url.path,
         else: if(characteristics.has_view_summary == true,
             view.name,
-            else: if(characteristics.has_user_interaction == true and coalesce(interaction.type, "") != "click",
+            else: if(characteristics.has_user_interaction == true,
                 coalesce(ui_element.custom_name, ui_element.resolved_name, ui_element.name, interaction.name),
                 else: null)))
     | filter isNotNull(step_name)
@@ -156,9 +157,10 @@ edge tooltip shows IDs associated with source events.
 The selected timeframe is passed through the `useDql` timeframe options rather
 than written as a `from:` clause. The configured read and result-size limits
 apply to this query; the editable record limit caps the session selection and
-the final response. When **Include click interactions** is enabled, the query
-includes all user interactions; otherwise, step extraction excludes events
-where `interaction.type` is `"click"`.
+the final response. When **Include non-navigation interactions** is enabled,
+the query includes all user interactions; otherwise, it excludes all
+user-interaction events, including clicks, changes, and scrolls. Navigation and
+page/view summary steps remain included either way.
 Experience Score Band selections use `experience.score.band` values such as
 `"excellent"`, `"good"`, `"fair"`, `"poor"`, and `"unacceptable"`. **With
 Errors** matches `error.count > 0 or error.has_crash == true`; **Without

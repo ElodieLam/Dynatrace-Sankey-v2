@@ -105,7 +105,7 @@ const escapeDqlString = (value: string) =>
 const buildJourneyQuery = (
   frontendId: string,
   sessionId: string,
-  includeClickInteractions: boolean,
+  includeInteractions: boolean,
   sessionSamplingRatio: number,
   scanLimitGBytes: number,
   maxSessionRecords: number,
@@ -132,9 +132,9 @@ ${frontendFilter}${sessionIdPredicate}${sessionFacetFilter}`;
     ? ", step_action_instance_id"
     : "";
   const samplingRatio = hasSessionIdFilter ? 1 : sessionSamplingRatio;
-  const interactionCondition = includeClickInteractions
+  const interactionCondition = includeInteractions
     ? "characteristics.has_user_interaction == true"
-    : `characteristics.has_user_interaction == true and coalesce(interaction.type, "") != "click"`;
+    : "false";
 
   return `fetch user.sessions, scanLimitGBytes: ${scanLimitGBytes}, samplingRatio: ${samplingRatio}
 ${sessionFilters}| fields session_id = dt.rum.session.id
@@ -240,7 +240,7 @@ export const Sankey = () => {
   const [selectedSessionId, setSelectedSessionId] = useState("");
   const [timeframe, setTimeframe] = useState(createDefaultTimeframe);
   const [maxSteps, setMaxSteps] = useState(8);
-  const [includeClickInteractions, setIncludeClickInteractions] =
+  const [includeInteractions, setIncludeInteractions] =
     useState(false);
   const [sessionFacetFilters, setSessionFacetFilters] =
     useState<SessionFacetFilters>({
@@ -259,7 +259,7 @@ export const Sankey = () => {
     selectedFrontend,
     selectedSessionId,
     timeframe,
-    includeClickInteractions,
+    includeInteractions,
     sessionFacetFilters,
     queryLimitInputs,
     samplingEnabled,
@@ -270,7 +270,7 @@ export const Sankey = () => {
   const hasUnappliedJourneyChanges =
     JSON.stringify({
       selectedSessionId,
-      includeClickInteractions,
+      includeInteractions,
       sessionFacetFilters,
       queryLimitInputs,
       samplingEnabled,
@@ -278,7 +278,7 @@ export const Sankey = () => {
     }) !==
     JSON.stringify({
       selectedSessionId: appliedSettings.selectedSessionId,
-      includeClickInteractions: appliedSettings.includeClickInteractions,
+      includeInteractions: appliedSettings.includeInteractions,
       sessionFacetFilters: appliedSettings.sessionFacetFilters,
       queryLimitInputs: appliedSettings.queryLimitInputs,
       samplingEnabled: appliedSettings.samplingEnabled,
@@ -344,7 +344,7 @@ export const Sankey = () => {
       buildJourneyQuery(
         appliedSettings.selectedFrontend || allFrontends,
         appliedSettings.selectedSessionId,
-        appliedSettings.includeClickInteractions,
+        appliedSettings.includeInteractions,
         appliedSettings.samplingEnabled ? appliedSettings.samplingRatio : 1,
         scanLimitGBytes ?? 100,
         queryLimits?.maxResultRecords ?? 1,
@@ -383,7 +383,7 @@ export const Sankey = () => {
       selectedFrontend,
       selectedSessionId,
       timeframe,
-      includeClickInteractions,
+      includeInteractions,
       sessionFacetFilters,
       queryLimitInputs,
       samplingEnabled,
@@ -409,7 +409,7 @@ export const Sankey = () => {
     const nextJourneyQuery = buildJourneyQuery(
       nextSettings.selectedFrontend || allFrontends,
       nextSettings.selectedSessionId,
-      nextSettings.includeClickInteractions,
+      nextSettings.includeInteractions,
       nextSettings.samplingEnabled ? nextSettings.samplingRatio : 1,
       nextScanLimitGBytes ?? 100,
       nextQueryLimits?.maxResultRecords ?? 1,
@@ -448,7 +448,7 @@ export const Sankey = () => {
     appliedDurationRangeError,
     appliedSettings,
     hasUnappliedJourneyChanges,
-    includeClickInteractions,
+    includeInteractions,
     journeyQuery,
     journeyTimeframeOptions,
     queryLimitInputs,
@@ -743,10 +743,11 @@ export const Sankey = () => {
             events use page.url.path; view-summary events use view.name; other
             user interactions use the first available value from
             ui_element.custom_name, ui_element.resolved_name, ui_element.name,
-            then interaction.name. Click interactions are omitted unless
-            Include click interactions is enabled. Events without a step name
-            or start time are omitted, and the remaining steps are ordered by
-            start time.
+            then interaction.name. All non-navigation interactions, including
+            click, change, and scroll events, are omitted unless Include
+            non-navigation interactions is enabled. Page and view summary
+            events remain included. Events without a step name or start time
+            are omitted, and the remaining steps are ordered by start time.
           </InformationOverlay.Content>
         </InformationOverlay>
       </Flex>
@@ -782,11 +783,11 @@ export const Sankey = () => {
           >
             <Flex flexDirection="column" gap={12} style={{ height: "100%" }}>
               <Switch
-                name="include-click-interactions"
-                value={includeClickInteractions}
-                onChange={setIncludeClickInteractions}
+                name="include-non-navigation-interactions"
+                value={includeInteractions}
+                onChange={setIncludeInteractions}
               >
-                Include click interactions
+                Include non-navigation interactions
               </Switch>
               <Switch
                 name="collapse-consecutive-duplicates"
