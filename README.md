@@ -46,9 +46,10 @@ are applied. **All frontends** includes sessions from every application. The
 frontend list is re-queried whenever the timeframe changes. Journey queries
 run automatically when the frontend or timeframe changes; other query-filter
 changes are staged until **Apply** is clicked. This applies the Session ID,
-sidebar facets, click-interaction setting, sampling, and query limits. Changes
-to the maximum-step and duplicate-collapse display options are reflected
-immediately without fetching data.
+sidebar facets, non-navigation interaction setting, sampling, and query limits.
+Changes to the maximum-step and duplicate-collapse display options are reflected
+immediately without fetching data. While requests are running, **Stop fetching**
+cancels active frontend and customer-journey queries.
 
 The chart filter bar also accepts an optional exact `dt.rum.session.id`.
 Leaving it blank includes sessions for the selected frontend. Entering an ID

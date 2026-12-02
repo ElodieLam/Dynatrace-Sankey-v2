@@ -7,6 +7,7 @@ import React, {
 } from "react";
 
 import { useDql } from "@dynatrace-sdk/react-hooks";
+import { Button } from "@dynatrace/strato-components/buttons";
 import { _SankeyChart as SankeyChart } from "@dynatrace/strato-components/charts";
 import {
   Accordion,
@@ -242,6 +243,9 @@ export const Sankey = () => {
   const [maxSteps, setMaxSteps] = useState(8);
   const [includeInteractions, setIncludeInteractions] =
     useState(false);
+  const [fetchStopped, setFetchStopped] = useState(false);
+  const [stopFetchError, setStopFetchError] = useState<string | null>(null);
+  const [isStoppingFetch, setIsStoppingFetch] = useState(false);
   const [sessionFacetFilters, setSessionFacetFilters] =
     useState<SessionFacetFilters>({
       experienceScoreBands: [],
@@ -331,6 +335,7 @@ export const Sankey = () => {
     error: frontendError,
     isLoading: frontendsLoading,
     isFetching: frontendsFetching,
+    cancel: cancelFrontends,
     forceRefetch: refreshFrontends,
   } = useDql<FrontendRecord>(
     {
@@ -361,6 +366,7 @@ export const Sankey = () => {
     error: sessionError,
     isLoading: sessionsLoading,
     isFetching: sessionsFetching,
+    cancel: cancelJourneys,
     forceRefetch: refreshJourneys,
   } = useDql<JourneySessionRecord>(
     {
@@ -375,7 +381,30 @@ export const Sankey = () => {
         appliedDurationRangeError === null,
     },
   );
+  const isFetchingData = frontendsFetching || sessionsFetching;
+  const stopFetching = useCallback(async () => {
+    setIsStoppingFetch(true);
+    setStopFetchError(null);
+    const cancellationResults = await Promise.allSettled([
+      Promise.resolve().then(cancelFrontends),
+      Promise.resolve().then(cancelJourneys),
+    ]);
+    const cancellationErrors = cancellationResults
+      .filter(
+        (result): result is PromiseRejectedResult =>
+          result.status === "rejected",
+      )
+      .map(({ reason }) =>
+        reason instanceof Error ? reason.message : String(reason),
+      );
 
+    if (cancellationErrors.length > 0) {
+      setStopFetchError(cancellationErrors.join("; "));
+    } else {
+      setFetchStopped(true);
+    }
+    setIsStoppingFetch(false);
+  }, [cancelFrontends, cancelJourneys]);
   const applyJourneyFilters = useCallback(() => {
     if (!hasUnappliedJourneyChanges) return;
 
@@ -517,6 +546,12 @@ export const Sankey = () => {
     sessionError,
     sessionsFetching,
   ]);
+  useEffect(() => {
+    if (isFetchingData) {
+      setFetchStopped(false);
+      setStopFetchError(null);
+    }
+  }, [isFetchingData]);
 
   const handleFrontendChange = (frontend: string | null) => {
     const nextFrontend = frontend ?? noFrontendSelected;
@@ -723,11 +758,21 @@ export const Sankey = () => {
         }}
       >
         <Heading level={2}>Customer Journeys</Heading>
-        <TimeframeSelector
-          name="journey-timeframe"
-          value={timeframe}
-          onChange={handleTimeframeChange}
-        />
+        <Flex flexDirection="row" alignItems="center" gap={8}>
+          <TimeframeSelector
+            name="journey-timeframe"
+            value={timeframe}
+            onChange={handleTimeframeChange}
+          />
+          {isFetchingData && (
+            <Button
+              loading={isStoppingFetch}
+              onClick={() => void stopFetching()}
+            >
+              <Button.Label>Stop fetching</Button.Label>
+            </Button>
+          )}
+        </Flex>
       </div>
       <Flex flexDirection="row" alignItems="center" gap={8}>
         <Paragraph>
@@ -1095,6 +1140,18 @@ export const Sankey = () => {
                 long sessions may have incomplete journey steps.
               </Paragraph>
             )}
+            {stopFetchError && (
+              <div role="alert">
+                <Paragraph>
+                  Unable to stop data fetching: {stopFetchError}
+                </Paragraph>
+              </div>
+            )}
+            {fetchStopped && !isFetchingData && (
+              <div role="status">
+                <Paragraph>Data fetching stopped.</Paragraph>
+              </div>
+            )}
 
             {queryLimits === null ? (
               <Paragraph>
@@ -1116,6 +1173,10 @@ export const Sankey = () => {
               appliedDurationRangeError !== null ? (
               <Paragraph>
                 Correct the duration range to load customer journeys.
+              </Paragraph>
+            ) : fetchStopped && shouldLoadJourneys && !sessionData ? (
+              <Paragraph>
+                Data fetching stopped before customer journeys were loaded.
               </Paragraph>
             ) : error ? (
               <EmptyState size="small">
