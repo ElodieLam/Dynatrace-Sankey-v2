@@ -2,9 +2,9 @@
   "$schema": "./.dt-app/app.config.schema.json",
   "environmentUrl": "https://acedynatracelab3.apps.dynatrace.com/",
   "app": {
-    "name": "Sankey-v2",
+    "name": "Product Analytics",
     "version": "0.0.0",
-    "description": "A starting project with routing, fetching data, and charting",
+    "description": "Analyze real-user product journeys with Dynatrace RUM data.",
     "id": "my.sankey.v.2",
     "scopes": [
       { "name": "storage:logs:read", "comment": "default template" },

@@ -4,6 +4,7 @@ export type JourneyStepRecord = {
   step_type_field?: "navigation.type" | "interaction.type" | null;
   step_type?: string | null;
   step_action_instance_id?: string | null;
+  step_view_name?: string | null;
 };
 
 export type JourneyEventType = {
@@ -23,6 +24,7 @@ export type CustomerJourney = {
   steps: string[];
   eventTypesByStep: JourneyEventType[][];
   userActionInstanceIdsByStep: string[][];
+  clickViewNamesByStep: string[][];
   sessions: number;
 };
 
@@ -41,6 +43,7 @@ export type JourneyEdge = {
   shareOfSource: number;
   eventTypes: JourneyEventType[];
   userActionInstanceIds: string[];
+  clickViewNames: string[];
 };
 
 export type CustomerJourneyChartData = {
@@ -108,8 +111,20 @@ const getUserActionInstanceId = ({
     ? step_action_instance_id
     : undefined;
 
+const getClickViewName = (step: JourneyStepRecord) =>
+  step.step_type_field === "interaction.type" &&
+  step.step_type === "click" &&
+  typeof step.step_view_name === "string" &&
+  step.step_view_name.trim().length > 0
+    ? step.step_view_name
+    : undefined;
+
 const addUserActionInstanceId = (instanceIds: string[], instanceId: string) => {
   if (!instanceIds.includes(instanceId)) instanceIds.push(instanceId);
+};
+
+const addClickViewName = (viewNames: string[], viewName: string) => {
+  if (!viewNames.includes(viewName)) viewNames.push(viewName);
 };
 
 export const transformCustomerJourneys = (
@@ -131,13 +146,23 @@ export const transformCustomerJourneys = (
 
   sessionRecords.forEach(({ steps }) => {
     const chronologicalSteps = steps
-      .map((step, index) => ({
-        index,
-        label: step.step_name,
-        eventType: getEventType(step),
-        userActionInstanceId: getUserActionInstanceId(step),
-        timestamp: timestampValue(step.start_time),
-      }))
+      .map((step, index) => {
+        const eventType = getEventType(step);
+        const isClickInteraction =
+          eventType?.field === "interaction.type" &&
+          eventType.value === "click";
+
+        return {
+          index,
+          label: isClickInteraction
+            ? `Click on ${step.step_name}`
+            : step.step_name,
+          eventType,
+          userActionInstanceId: getUserActionInstanceId(step),
+          clickViewName: isClickInteraction ? getClickViewName(step) : undefined,
+          timestamp: timestampValue(step.start_time),
+        };
+      })
       .sort((left, right) => {
         const timeDifference = left.timestamp - right.timestamp;
         return Number.isNaN(timeDifference) || timeDifference === 0
@@ -160,15 +185,25 @@ export const transformCustomerJourneys = (
     const existing = journeyCounts.get(key);
     if (existing) {
       existing.sessions += 1;
-      pathSteps.forEach(({ eventType, userActionInstanceId }, index) => {
-        if (eventType) addEventType(existing.eventTypesByStep[index], eventType);
-        if (userActionInstanceId) {
-          addUserActionInstanceId(
-            existing.userActionInstanceIdsByStep[index],
-            userActionInstanceId,
-          );
-        }
-      });
+      pathSteps.forEach(
+        ({ eventType, userActionInstanceId, clickViewName }, index) => {
+          if (eventType) {
+            addEventType(existing.eventTypesByStep[index], eventType);
+          }
+          if (userActionInstanceId) {
+            addUserActionInstanceId(
+              existing.userActionInstanceIdsByStep[index],
+              userActionInstanceId,
+            );
+          }
+          if (clickViewName) {
+            addClickViewName(
+              existing.clickViewNamesByStep[index],
+              clickViewName,
+            );
+          }
+        },
+      );
     } else {
       journeyCounts.set(key, {
         steps: path,
@@ -178,6 +213,9 @@ export const transformCustomerJourneys = (
         userActionInstanceIdsByStep: pathSteps.map(
           ({ userActionInstanceId }) =>
             userActionInstanceId ? [userActionInstanceId] : [],
+        ),
+        clickViewNamesByStep: pathSteps.map(({ clickViewName }) =>
+          clickViewName ? [clickViewName] : [],
         ),
         sessions: 1,
       });
@@ -195,7 +233,15 @@ export const transformCustomerJourneys = (
   const sessionsReachedByNode = new Map<string, number>();
 
   journeys.forEach(
-    ({ steps, eventTypesByStep, userActionInstanceIdsByStep, sessions }) => {
+    (
+      {
+        steps,
+        eventTypesByStep,
+        userActionInstanceIdsByStep,
+        clickViewNamesByStep,
+        sessions,
+      },
+    ) => {
       steps.forEach((label, index) => {
         const currentId = nodeId(index + 1, label);
         nodesById.set(currentId, {
@@ -222,6 +268,9 @@ export const transformCustomerJourneys = (
           userActionInstanceIdsByStep[index - 1].forEach((instanceId) =>
             addUserActionInstanceId(existing.userActionInstanceIds, instanceId),
           );
+          clickViewNamesByStep[index].forEach((viewName) =>
+            addClickViewName(existing.clickViewNames, viewName),
+          );
         } else {
           edgesById.set(id, {
             source,
@@ -231,6 +280,7 @@ export const transformCustomerJourneys = (
             shareOfSource: 0,
             eventTypes: [...eventTypesByStep[index]],
             userActionInstanceIds: [...userActionInstanceIdsByStep[index - 1]],
+            clickViewNames: [...clickViewNamesByStep[index]],
           });
         }
       });

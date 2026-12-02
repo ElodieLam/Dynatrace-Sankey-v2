@@ -149,8 +149,8 @@ describe("transformCustomerJourneys", () => {
           {
             start_time: 2,
             step_name: "/details",
-            step_type_field: "interaction.type",
-            step_type: "click",
+            step_type_field: "navigation.type",
+            step_type: "replace",
           },
         ],
       },
@@ -163,8 +163,50 @@ describe("transformCustomerJourneys", () => {
 
     assert.deepEqual(result.edges[0].eventTypes, [
       { field: "navigation.type", value: "push" },
+      { field: "navigation.type", value: "replace" },
+    ]);
+  });
+
+  it("prefixes click interaction steps with Click on", () => {
+    const clickSession: JourneySessionRecord = {
+      ...session("session-1", []),
+      steps: [
+        {
+          start_time: 1,
+          step_name: "/home",
+          step_type_field: "navigation.type",
+          step_type: "load",
+        },
+        {
+          start_time: 2,
+          step_name: "Buy now",
+          step_type_field: "interaction.type",
+          step_type: "click",
+          step_view_name: "Product",
+        },
+        {
+          start_time: 3,
+          step_name: "Continue",
+          step_type_field: "interaction.type",
+          step_type: "change",
+        },
+      ],
+      total_steps: 3,
+    };
+    const result = transformCustomerJourneys([clickSession], {
+      maxSteps: 8,
+      collapseConsecutiveDuplicates: false,
+    });
+
+    assert.deepEqual(result.journeys[0].steps, [
+      "/home",
+      "Click on Buy now",
+      "Continue",
+    ]);
+    assert.deepEqual(result.edges[0].eventTypes, [
       { field: "interaction.type", value: "click" },
     ]);
+    assert.deepEqual(result.edges[0].clickViewNames, ["Product"]);
   });
 
   it("associates user action instance IDs with source edges", () => {

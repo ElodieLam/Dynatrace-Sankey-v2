@@ -1,11 +1,11 @@
-# Dynatrace Sankey v2
+# Product Analytics
 
-A Dynatrace AppEngine app that visualizes real-user navigation flows with a
+A Dynatrace AppEngine app that analyzes real-user product journeys with a
 Sankey chart.
 
 ## Sankey chart
 
-Open **Sankey Chart** in the app navigation to inspect the 10 most common
+Open **Product Analytics** in the app navigation to inspect the 10 most common
 complete customer journeys from RUM `user.sessions` and `user.events`. The
 frontend selector starts empty; select a frontend before loading journeys unless
 you enter a Session ID. Choose **All Frontends** explicitly to analyze them
@@ -15,7 +15,8 @@ recorded page paths, view names, and UI interaction names, ordered by
 `start_time`. Wide Sankey charts can be scrolled horizontally to view all step
 columns. Click interactions (`interaction.type == "click"`) are excluded by
 default; enable **Include click interactions** at the top of the left sidebar
-to include them alongside the other steps.
+to include them alongside the other steps. Click steps are labeled **Click on**
+followed by the step name.
 The left facet sidebar filters by Experience Score Band, Has Errors, and session
 Duration. Drag the divider beside it to resize the panel. Duration defaults to
 a range of `0s` through `1000h`; supported units
@@ -198,7 +199,7 @@ internal-only `_SankeyChart` export, so that API may change between Strato
 releases.
 
 The app's declared access scopes are in
-[app.config.json](./sankey-v-2/app.config.json). The RUM page uses
+[app.config.json](./sankey-v-2/app.config.json). The Product Analytics page uses
 `storage:user.sessions:read`, `storage:user.events:read`, and application
 metadata scopes; approve updated app permissions when deploying or installing
 the app.

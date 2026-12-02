@@ -163,6 +163,10 @@ ${sessionFilters}| fields session_id = dt.rum.session.id
             else: if(characteristics.has_user_interaction == true,
                 interaction.type,
                 else: null))),
+    step_view_name = if(
+        characteristics.has_user_interaction == true and interaction.type == "click",
+        view.name,
+        else: null),
     step_name = if(
         characteristics.has_navigation == true or characteristics.has_page_summary == true,
         page.url.path,
@@ -175,7 +179,7 @@ ${sessionFilters}| fields session_id = dt.rum.session.id
     | filter isNotNull(start_time)
     | sort frontend_id, dt.rum.session.id, start_time
     | summarize
-        steps = collectArray(record(start_time, step_name, step_type_field, step_type${actionInstanceRecordField}), maxLength: ${maxStepsPerSession}),
+        steps = collectArray(record(start_time, step_name, step_type_field, step_type, step_view_name${actionInstanceRecordField}), maxLength: ${maxStepsPerSession}),
         total_steps = count(),
         by: {frontend_id, frontend, session_id = dt.rum.session.id}
 ], on: {left[session_id] == right[session_id]},
@@ -667,6 +671,11 @@ export const Sankey = () => {
           {edge?.eventTypes.map(({ field, value }) => (
             <Paragraph key={`${field}:${value}`}>
               <strong>Event type:</strong> {field} = {value}
+            </Paragraph>
+          ))}
+          {edge?.clickViewNames.map((viewName) => (
+            <Paragraph key={viewName}>
+              <strong>View name:</strong> {viewName}
             </Paragraph>
           ))}
           {appliedSettings.selectedSessionId.trim().length > 0 &&
