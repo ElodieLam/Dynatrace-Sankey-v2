@@ -106,7 +106,8 @@ const escapeDqlString = (value: string) =>
 const buildJourneyQuery = (
   frontendId: string,
   sessionId: string,
-  includeInteractions: boolean,
+  includeUserActions: boolean,
+  useUrlPathForUserActions: boolean,
   sessionSamplingRatio: number,
   scanLimitGBytes: number,
   maxSessionRecords: number,
@@ -133,9 +134,12 @@ ${frontendFilter}${sessionIdPredicate}${sessionFacetFilter}`;
     ? ", step_action_instance_id"
     : "";
   const samplingRatio = hasSessionIdFilter ? 1 : sessionSamplingRatio;
-  const interactionCondition = includeInteractions
-    ? "characteristics.has_user_interaction == true"
-    : "false";
+  const userActionFilter = includeUserActions
+    ? " or characteristics.has_user_action"
+    : "";
+  const userActionStepName = useUrlPathForUserActions
+    ? "url.path"
+    : "user_action.name";
 
   return `fetch user.sessions, scanLimitGBytes: ${scanLimitGBytes}, samplingRatio: ${samplingRatio}
 ${sessionFilters}| fields session_id = dt.rum.session.id
@@ -146,6 +150,7 @@ ${sessionFilters}| fields session_id = dt.rum.session.id
     fetch user.events, scanLimitGBytes: ${scanLimitGBytes}, samplingRatio: 1
     | filter isNotNull(dt.rum.application.entity)
     | filter isNotNull(dt.rum.session.id)
+    | filter characteristics.has_navigation == true or characteristics.has_page_summary == true or characteristics.has_view_summary == true${userActionFilter}
     | fieldsAdd ${actionInstanceField}frontend_id = dt.rum.application.entity,
     frontend = entityName(dt.rum.application.entity, type:"dt.entity.application"),
     step_type_field = if(
@@ -173,8 +178,8 @@ ${sessionFilters}| fields session_id = dt.rum.session.id
         page.url.path,
         else: if(characteristics.has_view_summary == true,
             view.name,
-            else: if(${interactionCondition},
-                coalesce(ui_element.custom_name, ui_element.resolved_name, ui_element.name, interaction.name),
+            else: if(characteristics.has_user_action,
+                ${userActionStepName},
                 else: null)))
     | filter isNotNull(step_name)
     | filter isNotNull(start_time)
@@ -215,6 +220,8 @@ const formatPercentage = (value: number) =>
     style: "percent",
     maximumFractionDigits: 1,
   }).format(value);
+const getShareOfTotalSessions = (sessions: number, totalSessions: number) =>
+  totalSessions === 0 ? 0 : sessions / totalSessions;
 
 type FrontendRecord = {
   frontend_id: string;
@@ -241,7 +248,9 @@ export const Sankey = () => {
   const [selectedSessionId, setSelectedSessionId] = useState("");
   const [timeframe, setTimeframe] = useState(createDefaultTimeframe);
   const [maxSteps, setMaxSteps] = useState(8);
-  const [includeInteractions, setIncludeInteractions] =
+  const [includeUserActions, setIncludeUserActions] =
+    useState(false);
+  const [useUrlPathForUserActions, setUseUrlPathForUserActions] =
     useState(false);
   const [fetchStopped, setFetchStopped] = useState(false);
   const [stopFetchError, setStopFetchError] = useState<string | null>(null);
@@ -263,7 +272,8 @@ export const Sankey = () => {
     selectedFrontend,
     selectedSessionId,
     timeframe,
-    includeInteractions,
+    includeUserActions,
+    useUrlPathForUserActions,
     sessionFacetFilters,
     queryLimitInputs,
     samplingEnabled,
@@ -274,7 +284,8 @@ export const Sankey = () => {
   const hasUnappliedJourneyChanges =
     JSON.stringify({
       selectedSessionId,
-      includeInteractions,
+      includeUserActions,
+      useUrlPathForUserActions,
       sessionFacetFilters,
       queryLimitInputs,
       samplingEnabled,
@@ -282,7 +293,8 @@ export const Sankey = () => {
     }) !==
     JSON.stringify({
       selectedSessionId: appliedSettings.selectedSessionId,
-      includeInteractions: appliedSettings.includeInteractions,
+      includeUserActions: appliedSettings.includeUserActions,
+      useUrlPathForUserActions: appliedSettings.useUrlPathForUserActions,
       sessionFacetFilters: appliedSettings.sessionFacetFilters,
       queryLimitInputs: appliedSettings.queryLimitInputs,
       samplingEnabled: appliedSettings.samplingEnabled,
@@ -350,7 +362,8 @@ export const Sankey = () => {
       buildJourneyQuery(
         appliedSettings.selectedFrontend || allFrontends,
         appliedSettings.selectedSessionId,
-        appliedSettings.includeInteractions,
+        appliedSettings.includeUserActions,
+        appliedSettings.useUrlPathForUserActions,
         appliedSettings.samplingEnabled ? appliedSettings.samplingRatio : 1,
         scanLimitGBytes ?? 100,
         queryLimits?.maxResultRecords ?? 1,
@@ -414,7 +427,8 @@ export const Sankey = () => {
       selectedFrontend,
       selectedSessionId,
       timeframe,
-      includeInteractions,
+      includeUserActions,
+      useUrlPathForUserActions,
       sessionFacetFilters,
       queryLimitInputs,
       samplingEnabled,
@@ -440,7 +454,8 @@ export const Sankey = () => {
     const nextJourneyQuery = buildJourneyQuery(
       nextSettings.selectedFrontend || allFrontends,
       nextSettings.selectedSessionId,
-      nextSettings.includeInteractions,
+      nextSettings.includeUserActions,
+      nextSettings.useUrlPathForUserActions,
       nextSettings.samplingEnabled ? nextSettings.samplingRatio : 1,
       nextScanLimitGBytes ?? 100,
       nextQueryLimits?.maxResultRecords ?? 1,
@@ -479,7 +494,7 @@ export const Sankey = () => {
     appliedDurationRangeError,
     appliedSettings,
     hasUnappliedJourneyChanges,
-    includeInteractions,
+    includeUserActions,
     journeyQuery,
     journeyTimeframeOptions,
     queryLimitInputs,
@@ -492,6 +507,7 @@ export const Sankey = () => {
     sessionFacetFilters,
     shouldLoadJourneys,
     timeframe,
+    useUrlPathForUserActions,
   ]);
 
   useEffect(() => {
@@ -705,6 +721,15 @@ export const Sankey = () => {
           <Paragraph>
             <strong>Sessions:</strong> {formatSessionCount(payload.value)}
           </Paragraph>
+          <Paragraph>
+            <strong>Share of total sessions:</strong>{" "}
+            {formatPercentage(
+              getShareOfTotalSessions(
+                payload.value,
+                journeyData.totalSessions,
+              ),
+            )}
+          </Paragraph>
           {edge?.eventTypes.map(({ field, value }) => (
             <Paragraph key={`${field}:${value}`}>
               <strong>Event type:</strong> {field} = {value}
@@ -779,7 +804,7 @@ export const Sankey = () => {
       <Flex flexDirection="row" alignItems="center" gap={8}>
         <Paragraph>
           Explore the most common complete journeys built from recorded RUM
-          page, view, and interaction steps.
+          page, view, and user-action steps.
         </Paragraph>
         <InformationOverlay
           color="primary"
@@ -787,14 +812,13 @@ export const Sankey = () => {
         >
           <InformationOverlay.Content>
             Each event becomes at most one step. Navigation and page-summary
-            events use page.url.path; view-summary events use view.name; other
-            user interactions use the first available value from
-            ui_element.custom_name, ui_element.resolved_name, ui_element.name,
-            then interaction.name. All non-navigation interactions, including
-            click, change, and scroll events, are omitted unless Include
-            non-navigation interactions is enabled. Page and view summary
-            events remain included. Events without a step name or start time
-            are omitted, and the remaining steps are ordered by start time.
+            events use page.url.path; view-summary events use view.name; and
+            user-action events use user_action.name when Include user actions
+            is enabled, unless Use URL path for user actions is enabled, in
+            which case they use url.path. Navigation and page/view summary
+            events remain included either way. Events without a step name or
+            start time are omitted, and the remaining steps are ordered by
+            start time.
           </InformationOverlay.Content>
         </InformationOverlay>
       </Flex>
@@ -830,11 +854,18 @@ export const Sankey = () => {
           >
             <Flex flexDirection="column" gap={12} style={{ height: "100%" }}>
               <Switch
-                name="include-non-navigation-interactions"
-                value={includeInteractions}
-                onChange={setIncludeInteractions}
+                name="include-user-actions"
+                value={includeUserActions}
+                onChange={setIncludeUserActions}
               >
-                Include non-navigation interactions
+                Include user actions
+              </Switch>
+              <Switch
+                name="user-action-url-path"
+                value={useUrlPathForUserActions}
+                onChange={setUseUrlPathForUserActions}
+              >
+                Use URL path for user actions
               </Switch>
               <Switch
                 name="collapse-consecutive-duplicates"
@@ -1283,7 +1314,14 @@ export const Sankey = () => {
                                 <Paragraph>{steps[0]}</Paragraph>
                                 <Paragraph>
                                   {formatSessionCount(sessions)}{" "}
-                                  {sessions === 1 ? "session" : "sessions"}
+                                  {sessions === 1 ? "session" : "sessions"} (
+                                  {formatPercentage(
+                                    getShareOfTotalSessions(
+                                      sessions,
+                                      journeyData.totalSessions,
+                                    ),
+                                  )}{" "}
+                                  of total)
                                 </Paragraph>
                               </Flex>
                             ))}
@@ -1327,6 +1365,46 @@ export const Sankey = () => {
                 </div>
               </div>
             )}
+            {!singleStepOnly &&
+              !isLoading &&
+              !error &&
+              journeyData.journeys.length > 0 && (
+                <section aria-label="Journey path shares">
+                  <Flex flexDirection="column" gap={8}>
+                    <Heading level={3}>Journey path shares</Heading>
+                    <Paragraph>
+                      Percentages are relative to the sessions counted across
+                      the displayed top 10 paths.
+                    </Paragraph>
+                    <Flex flexDirection="column" gap={4}>
+                      {journeyData.journeys.map(({ steps, sessions }) => (
+                        <div
+                          key={JSON.stringify(steps)}
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            justifyContent: "space-between",
+                            gap: 12,
+                          }}
+                        >
+                          <Paragraph>{steps.join(" -> ")}</Paragraph>
+                          <Paragraph>
+                            {formatSessionCount(sessions)}{" "}
+                            {sessions === 1 ? "session" : "sessions"} (
+                            {formatPercentage(
+                              getShareOfTotalSessions(
+                                sessions,
+                                journeyData.totalSessions,
+                              ),
+                            )}{" "}
+                            of total)
+                          </Paragraph>
+                        </div>
+                      ))}
+                    </Flex>
+                  </Flex>
+                </section>
+              )}
           </Flex>
         </main>
       </div>

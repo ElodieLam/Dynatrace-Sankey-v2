@@ -11,13 +11,14 @@ frontend selector starts empty; select a frontend before loading journeys unless
 you enter a Session ID. Choose **All Frontends** explicitly to analyze them
 together. Search the frontend dropdown to find an application by name. Changing
 the frontend or timeframe recalculates journeys automatically. Journeys use
-recorded page paths, view names, and UI interaction names, ordered by
-`start_time`. Wide Sankey charts can be scrolled horizontally to view all step
-columns. Non-navigation interactions (click, change, scroll, and other
-interaction types) are excluded by default; enable **Include non-navigation
-interactions** at the top of the left sidebar to include them alongside
-navigation and page/view summary steps. Click steps are labeled **Click on**
-followed by the step name.
+recorded page paths and view names, plus user actions when enabled, and are
+ordered by `start_time`. Wide Sankey charts can be scrolled horizontally to
+view all step columns. Navigation and page/view summary events are always
+included; user actions are excluded by default. Enable **Include user actions**
+at the top of the left sidebar to include them. By default, user-action steps
+use `user_action.name`; enable **Use URL path for user actions** to use
+`url.path` instead. Click steps are labeled **Click on** followed by the step
+name.
 The left facet sidebar filters by Experience Score Band, Has Errors, and session
 Duration. Drag the divider beside it to resize the panel. Duration defaults to
 a range of `0s` through `1000h`; supported units
@@ -32,11 +33,11 @@ Consecutive duplicates are preserved unless **Collapse consecutive duplicate
 steps** is enabled.
 
 Each event is converted to at most one named step: navigation or page-summary
-events use `page.url.path`; view-summary events use `view.name`; other user
-interactions use the first available value from `ui_element.custom_name`,
-`ui_element.resolved_name`, `ui_element.name`, or `interaction.name`. Events
-without a step name or `start_time` are discarded, and the remaining steps are
-ordered by `start_time`.
+events use `page.url.path`; view-summary events use `view.name`; user-action
+events use `user_action.name` when **Include user actions** is enabled, or
+`url.path` when **Use URL path for user actions** is enabled. Events without a
+step name or `start_time` are discarded, and the remaining steps are ordered by
+`start_time`.
 
 Frontend options are fetched from Smartscape `FRONTEND` nodes. After a
 frontend is selected, one DQL query fetches matching `user.sessions` first,
@@ -46,7 +47,8 @@ are applied. **All frontends** includes sessions from every application. The
 frontend list is re-queried whenever the timeframe changes. Journey queries
 run automatically when the frontend or timeframe changes; other query-filter
 changes are staged until **Apply** is clicked. This applies the Session ID,
-sidebar facets, non-navigation interaction setting, sampling, and query limits.
+sidebar facets, user-action inclusion and naming settings, sampling, and query
+limits.
 Changes to the maximum-step and duplicate-collapse display options are reflected
 immediately without fetching data. While requests are running, **Stop fetching**
 cancels active frontend and customer-journey queries.
@@ -91,7 +93,9 @@ their journey events. The frontend and active sidebar filters are applied to
 Score Bands are ORed together; selected Has Errors options are ORed together;
 the active groups and any specified duration range are ANDed. The duration
 range is omitted by default; enter both bounds to enable it. The example uses a
-1-in-10 session sampling ratio and a 1,000-session selection limit:
+1-in-10 session sampling ratio and a 1,000-session selection limit, with
+**Include user actions** enabled. When disabled, the final
+`or characteristics.has_user_action` term is omitted:
 
 ```dql
 fetch user.sessions, scanLimitGBytes: 100, samplingRatio: 10
@@ -105,6 +109,7 @@ fetch user.sessions, scanLimitGBytes: 100, samplingRatio: 10
     fetch user.events, scanLimitGBytes: 100, samplingRatio: 1
     | filter isNotNull(dt.rum.application.entity)
     | filter isNotNull(dt.rum.session.id)
+    | filter characteristics.has_navigation == true or characteristics.has_page_summary == true or characteristics.has_view_summary == true or characteristics.has_user_action
     | fieldsAdd frontend_id = dt.rum.application.entity,
     frontend = entityName(dt.rum.application.entity, type:"dt.entity.application"),
     step_type_field = if(
@@ -128,8 +133,8 @@ fetch user.sessions, scanLimitGBytes: 100, samplingRatio: 10
         page.url.path,
         else: if(characteristics.has_view_summary == true,
             view.name,
-            else: if(characteristics.has_user_interaction == true,
-                coalesce(ui_element.custom_name, ui_element.resolved_name, ui_element.name, interaction.name),
+            else: if(characteristics.has_user_action,
+                user_action.name,
                 else: null)))
     | filter isNotNull(step_name)
     | filter isNotNull(start_time)
@@ -157,10 +162,11 @@ edge tooltip shows IDs associated with source events.
 The selected timeframe is passed through the `useDql` timeframe options rather
 than written as a `from:` clause. The configured read and result-size limits
 apply to this query; the editable record limit caps the session selection and
-the final response. When **Include non-navigation interactions** is enabled,
-the query includes all user interactions; otherwise, it excludes all
-user-interaction events, including clicks, changes, and scrolls. Navigation and
-page/view summary steps remain included either way.
+the final response. When **Include user actions** is enabled, the query also
+includes events with `characteristics.has_user_action` and names them with
+`user_action.name` by default. **Use URL path for user actions** substitutes
+`url.path` for that name. Navigation and page/view summary steps remain
+included either way.
 Experience Score Band selections use `experience.score.band` values such as
 `"excellent"`, `"good"`, `"fair"`, `"poor"`, and `"unacceptable"`. **With
 Errors** matches `error.count > 0 or error.has_crash == true`; **Without
@@ -170,14 +176,17 @@ The DQL query returns one row per session; the client orders collected
 steps by timestamp, groups identical paths, and selects the top 10 journeys.
 DQL's `maxResultRecords` is set by the editable record limit (1,000 by default).
 
-The ranked list shows the dominant path and the session totals for the top 10.
-The Sankey chart aggregates only those journeys, preserves loops with
-position-specific node IDs, and shows transition counts and source continuation
-shares in tooltips. If all journeys contain one step, a single-column Sankey
-view shows those step nodes and their session counts instead of an empty state.
-Edge tooltips show `navigation.type` or `interaction.type`
-from the destination event when that value is available; if journeys with the
-same labeled path have different event types, all observed types are listed.
+The ranked list shows the top 10 paths, their session counts, and each path's
+share of the total sessions counted across those paths. The Sankey chart
+aggregates only those journeys, preserves loops with position-specific node
+IDs, and shows transition counts, their share of total sessions, and source
+continuation shares in edge tooltips. Transition shares can overlap because
+sessions can pass through multiple edges. If all journeys contain one step, a
+single-column Sankey view shows those step nodes, session counts, and shares
+instead of an empty state. Edge tooltips show `navigation.type` or
+`interaction.type` from the destination event when that value is available; if
+journeys with the same labeled path have different event types, all observed
+types are listed.
 
 Journey ranking is calculated client-side. For each returned session, the
 collected events are sorted by `start_time`; the consecutive-duplicate setting
