@@ -17,8 +17,8 @@ export type SessionDurationRange = {
 };
 
 export const defaultSessionDurationRange: SessionDurationRange = {
-  min: "0s",
-  max: "1000h",
+  min: "",
+  max: "",
 };
 
 export type SessionFacetFilters = {
@@ -49,6 +49,13 @@ export const getDurationRangeError = ({
   min,
   max,
 }: SessionDurationRange): string | null => {
+  const minimum = min.trim();
+  const maximum = max.trim();
+  if (!minimum && !maximum) return null;
+  if (!minimum || !maximum) {
+    return "Enter both duration bounds, or leave both blank.";
+  }
+
   const minimumSeconds = durationToSeconds(min);
   const maximumSeconds = durationToSeconds(max);
 
@@ -70,7 +77,10 @@ export const buildSessionFacetFilter = ({
 
   const filters: string[] = [];
 
-  if (getDurationRangeError(durationRange) === null) {
+  if (
+    (durationRange.min.trim() || durationRange.max.trim()) &&
+    getDurationRangeError(durationRange) === null
+  ) {
     filters.push(
       `(duration >= ${durationRange.min.trim()} and duration <= ${durationRange.max.trim()})`,
     );

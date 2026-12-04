@@ -89,15 +89,14 @@ After a frontend is selected, a single query fetches sessions first, then joins
 their journey events. The frontend and active sidebar filters are applied to
 `user.sessions` before deduplication and the session limit. Selected Experience
 Score Bands are ORed together; selected Has Errors options are ORed together;
-the active groups and duration range are ANDed. The example uses a `0s` to
-`1000h` duration range, a 1-in-10 session sampling ratio, and a 1,000-session
-selection limit:
+the active groups and any specified duration range are ANDed. The duration
+range is omitted by default; enter both bounds to enable it. The example uses a
+1-in-10 session sampling ratio and a 1,000-session selection limit:
 
 ```dql
 fetch user.sessions, scanLimitGBytes: 100, samplingRatio: 10
 | filter isNotNull(dt.smartscape.frontend) and isNotNull(dt.rum.session.id)
 | filter dt.smartscape.frontend == array(toSmartscapeId("<selected frontend ID>"))
-| filter duration >= 0s and duration <= 1000h
 | fields session_id = dt.rum.session.id
 | dedup session_id
 | sort session_id

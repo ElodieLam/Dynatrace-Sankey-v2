@@ -203,7 +203,7 @@ export const SessionFiltersSidebar = ({
                       <TextInput
                         name="session-duration-min"
                         value={value.durationRange.min}
-                        placeholder="0s"
+                        placeholder="e.g. 0s"
                         onChange={(min) =>
                           onChange({
                             ...value,
@@ -219,7 +219,7 @@ export const SessionFiltersSidebar = ({
                       <TextInput
                         name="session-duration-max"
                         value={value.durationRange.max}
-                        placeholder="1000h"
+                        placeholder="e.g. 1000h"
                         onChange={(max) =>
                           onChange({
                             ...value,
@@ -230,6 +230,7 @@ export const SessionFiltersSidebar = ({
                     </FormField>
                   </div>
                 </Flex>
+                <div>Leave both fields blank to skip duration filtering.</div>
                 {durationRangeError && (
                   <div role="alert">{durationRangeError}</div>
                 )}
