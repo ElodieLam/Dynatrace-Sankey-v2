@@ -343,7 +343,7 @@ export const Sankey = () => {
       ...queryLimits,
       maxResultRecords: 2000,
     },
-    { enabled: queryLimits !== null },
+    { enabled: queryLimits !== null, runInBackground: true },
   );
   const journeyQuery = useMemo(
     () =>
@@ -380,6 +380,7 @@ export const Sankey = () => {
         shouldLoadJourneys &&
         queryLimits !== null &&
         appliedDurationRangeError === null,
+      runInBackground: true,
     },
   );
   const isFetchingData = frontendsFetching || sessionsFetching;
