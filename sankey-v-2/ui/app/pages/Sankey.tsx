@@ -341,6 +341,7 @@ export const Sankey = () => {
     {
       query: frontendsQuery,
       ...queryLimits,
+      maxResultRecords: 2000,
     },
     { enabled: queryLimits !== null },
   );
