@@ -55,6 +55,7 @@ const defaultQueryLimitInputs = {
 const samplingRatioOptions = [10, 100, 1000, 10000];
 const maxStepsPerSession = 131072;
 const stepLimitOptions = [4, 8, 12, 16, 24];
+const topPathLimitOptions = [1, 5, 10, 20, 50, 100];
 const emptySessionRecords: JourneySessionRecord[] = [];
 const defaultFilterPanelWidth = 224;
 const minFilterPanelWidth = 192;
@@ -248,6 +249,7 @@ export const Sankey = () => {
   const [selectedSessionId, setSelectedSessionId] = useState("");
   const [timeframe, setTimeframe] = useState(createDefaultTimeframe);
   const [maxSteps, setMaxSteps] = useState(8);
+  const [topPathLimit, setTopPathLimit] = useState(10);
   const [includeUserActions, setIncludeUserActions] =
     useState(false);
   const [useUrlPathForUserActions, setUseUrlPathForUserActions] =
@@ -278,6 +280,7 @@ export const Sankey = () => {
     queryLimitInputs,
     samplingEnabled,
     samplingRatio,
+    topPathLimit,
   }));
   const hasDraftSessionIdFilter = selectedSessionId.trim().length > 0;
   const hasSessionIdFilter = appliedSettings.selectedSessionId.trim().length > 0;
@@ -290,6 +293,7 @@ export const Sankey = () => {
       queryLimitInputs,
       samplingEnabled,
       samplingRatio,
+      topPathLimit,
     }) !==
     JSON.stringify({
       selectedSessionId: appliedSettings.selectedSessionId,
@@ -299,6 +303,7 @@ export const Sankey = () => {
       queryLimitInputs: appliedSettings.queryLimitInputs,
       samplingEnabled: appliedSettings.samplingEnabled,
       samplingRatio: appliedSettings.samplingRatio,
+      topPathLimit: appliedSettings.topPathLimit,
     });
   const scanLimitGBytes = parsePositiveNumber(
     appliedSettings.queryLimitInputs.scanLimitGBytes,
@@ -433,6 +438,7 @@ export const Sankey = () => {
       queryLimitInputs,
       samplingEnabled,
       samplingRatio,
+      topPathLimit,
     };
 
     if (JSON.stringify(nextSettings) === JSON.stringify(appliedSettings)) {
@@ -507,6 +513,7 @@ export const Sankey = () => {
     sessionFacetFilters,
     shouldLoadJourneys,
     timeframe,
+    topPathLimit,
     useUrlPathForUserActions,
   ]);
 
@@ -657,8 +664,14 @@ export const Sankey = () => {
       transformCustomerJourneys(sessionRecords, {
         maxSteps,
         collapseConsecutiveDuplicates,
+        maxJourneys: appliedSettings.topPathLimit,
       }),
-    [collapseConsecutiveDuplicates, maxSteps, sessionRecords],
+    [
+      appliedSettings.topPathLimit,
+      collapseConsecutiveDuplicates,
+      maxSteps,
+      sessionRecords,
+    ],
   );
   const error = hasSessionIdFilter
     ? sessionError
@@ -895,6 +908,27 @@ export const Sankey = () => {
                   </Select.Content>
                 </Select>
               </FormField>
+              <FormField>
+                <Label>Top paths</Label>
+                <Select
+                  name="journey-path-limit"
+                  value={String(topPathLimit)}
+                  onChange={(value) => {
+                    const nextValue = Number(value);
+                    if (topPathLimitOptions.includes(nextValue)) {
+                      setTopPathLimit(nextValue);
+                    }
+                  }}
+                >
+                  <Select.Content>
+                    {topPathLimitOptions.map((pathLimit) => (
+                      <Select.Option key={pathLimit} value={String(pathLimit)}>
+                        Top {pathLimit} {pathLimit === 1 ? "path" : "paths"}
+                      </Select.Option>
+                    ))}
+                  </Select.Content>
+                </Select>
+              </FormField>
               <SessionFiltersSidebar
                 value={sessionFacetFilters}
                 onChange={setSessionFacetFilters}
@@ -1115,19 +1149,22 @@ export const Sankey = () => {
                 {hasSessionIdFilter
                   ? `Session ID: ${appliedSettings.selectedSessionId.trim()}`
                   : `Frontend: ${selectedFrontendLabel}`}{" "}
-                | Timeframe: {timeframeLabel} | Sessions in top 10:{" "}
+                | Timeframe: {timeframeLabel} | Sessions in top{" "}
+                {appliedSettings.topPathLimit}:{" "}
                 {formatSessionCount(journeyData.totalSessions)}
               </Paragraph>
               <InformationOverlay
                 color="primary"
-                aria-label="About sessions in top 10"
+                aria-label={`About sessions in top ${appliedSettings.topPathLimit}`}
               >
                 <InformationOverlay.Content>
-                  This is the combined number of sessions assigned to the ten
-                  most frequent distinct recorded journeys for the selected
-                  frontend and timeframe. Each session counts once; journeys
-                  outside the top ten are excluded. The record limit, step cap,
-                  and sampling can affect this total.
+                  This is the combined number of sessions assigned to the{" "}
+                  {appliedSettings.topPathLimit} most frequent distinct
+                  recorded journeys for the selected frontend and timeframe.
+                  Each session counts once; journeys outside the top{" "}
+                  {appliedSettings.topPathLimit} are excluded.
+                  The record limit, step cap, and sampling can affect this
+                  total.
                 </InformationOverlay.Content>
               </InformationOverlay>
             </Flex>
@@ -1374,7 +1411,7 @@ export const Sankey = () => {
                     <Heading level={3}>Journey path shares</Heading>
                     <Paragraph>
                       Percentages are relative to the sessions counted across
-                      the displayed top 10 paths.
+                      the displayed top {appliedSettings.topPathLimit} paths.
                     </Paragraph>
                     <Flex flexDirection="column" gap={4}>
                       {journeyData.journeys.map(({ steps, sessions }) => (

@@ -63,6 +63,27 @@ describe("transformCustomerJourneys", () => {
     assert.equal(sharedEdge?.shareOfSource, 1);
   });
 
+  it("limits the results to the requested number of top journeys", () => {
+    const result = transformCustomerJourneys(
+      [
+        session("session-1", ["/home"]),
+        session("session-2", ["/search"]),
+        session("session-3", ["/contact"]),
+      ],
+      {
+        maxSteps: 8,
+        collapseConsecutiveDuplicates: false,
+        maxJourneys: 2,
+      },
+    );
+
+    assert.deepEqual(
+      result.journeys.map(({ steps }) => steps),
+      [["/contact"], ["/home"]],
+    );
+    assert.equal(result.totalSessions, 2);
+  });
+
   it("identifies datasets containing only one-step journeys", () => {
     const options = { maxSteps: 8, collapseConsecutiveDuplicates: false };
     const oneStepJourneys = transformCustomerJourneys(
