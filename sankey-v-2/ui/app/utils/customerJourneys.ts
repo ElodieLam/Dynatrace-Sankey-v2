@@ -1,14 +1,14 @@
 export type JourneyStepRecord = {
   start_time: string | number;
   step_name: string;
-  step_type_field?: "navigation.type" | "interaction.type" | null;
+  step_type_field?: "navigation.type" | "interaction.name" | null;
   step_type?: string | null;
   step_action_instance_id?: string | null;
   step_view_name?: string | null;
 };
 
 export type JourneyEventType = {
-  field: "navigation.type" | "interaction.type";
+  field: "navigation.type" | "interaction.name";
   value: string;
 };
 
@@ -81,7 +81,7 @@ const getEventType = ({
 }: JourneyStepRecord): JourneyEventType | undefined => {
   if (
     (step_type_field === "navigation.type" ||
-      step_type_field === "interaction.type") &&
+      step_type_field === "interaction.name") &&
     typeof step_type === "string" &&
     step_type.length > 0
   ) {
@@ -112,7 +112,7 @@ const getUserActionInstanceId = ({
     : undefined;
 
 const getClickViewName = (step: JourneyStepRecord) =>
-  step.step_type_field === "interaction.type" &&
+  step.step_type_field === "interaction.name" &&
   step.step_type === "click" &&
   typeof step.step_view_name === "string" &&
   step.step_view_name.trim().length > 0
@@ -149,12 +149,13 @@ export const transformCustomerJourneys = (
       .map((step, index) => {
         const eventType = getEventType(step);
         const isClickInteraction =
-          eventType?.field === "interaction.type" &&
+          eventType?.field === "interaction.name" &&
           eventType.value === "click";
 
         return {
           index,
-          label: isClickInteraction
+          label:
+            isClickInteraction && !step.step_name.startsWith("Click on ")
             ? `Click on ${step.step_name}`
             : step.step_name,
           eventType,

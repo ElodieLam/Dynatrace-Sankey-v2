@@ -201,14 +201,14 @@ describe("transformCustomerJourneys", () => {
         {
           start_time: 2,
           step_name: "Buy now",
-          step_type_field: "interaction.type",
+          step_type_field: "interaction.name",
           step_type: "click",
           step_view_name: "Product",
         },
         {
           start_time: 3,
           step_name: "Continue",
-          step_type_field: "interaction.type",
+          step_type_field: "interaction.name",
           step_type: "change",
         },
       ],
@@ -225,9 +225,31 @@ describe("transformCustomerJourneys", () => {
       "Continue",
     ]);
     assert.deepEqual(result.edges[0].eventTypes, [
-      { field: "interaction.type", value: "click" },
+      { field: "interaction.name", value: "click" },
     ]);
     assert.deepEqual(result.edges[0].clickViewNames, ["Product"]);
+  });
+
+  it("does not add Click on twice to an already-prefixed click step", () => {
+    const result = transformCustomerJourneys(
+      [
+        {
+          ...session("session-1", []),
+          steps: [
+            {
+              start_time: 1,
+              step_name: "Click on Buy now",
+              step_type_field: "interaction.name",
+              step_type: "click",
+            },
+          ],
+          total_steps: 1,
+        },
+      ],
+      { maxSteps: 8, collapseConsecutiveDuplicates: false },
+    );
+
+    assert.deepEqual(result.journeys[0].steps, ["Click on Buy now"]);
   });
 
   it("associates user action instance IDs with source edges", () => {

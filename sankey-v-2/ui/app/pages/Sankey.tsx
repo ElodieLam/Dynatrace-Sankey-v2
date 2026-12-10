@@ -108,6 +108,7 @@ const buildJourneyQuery = (
   frontendId: string,
   sessionId: string,
   includeUserActions: boolean,
+  includeUserInteractions: boolean,
   useUrlPathForUserActions: boolean,
   sessionSamplingRatio: number,
   scanLimitGBytes: number,
@@ -136,11 +137,14 @@ ${frontendFilter}${sessionIdPredicate}${sessionFacetFilter}`;
     : "";
   const samplingRatio = hasSessionIdFilter ? 1 : sessionSamplingRatio;
   const userActionFilter = includeUserActions
-    ? " or characteristics.has_user_action"
+    ? " or characteristics.has_user_action == true"
+    : "";
+  const userInteractionFilter = includeUserInteractions
+    ? " or characteristics.has_user_interaction == true"
     : "";
   const userActionStepName = useUrlPathForUserActions
     ? "url.path"
-    : "user_action.name";
+    : 'if(isNull(user_action.name), concat("Click on ", ui_element.name), else: user_action.name)';
 
   return `fetch user.sessions, scanLimitGBytes: ${scanLimitGBytes}, samplingRatio: ${samplingRatio}
 ${sessionFilters}| fields session_id = dt.rum.session.id
@@ -151,7 +155,7 @@ ${sessionFilters}| fields session_id = dt.rum.session.id
     fetch user.events, scanLimitGBytes: ${scanLimitGBytes}, samplingRatio: 1
     | filter isNotNull(dt.rum.application.entity)
     | filter isNotNull(dt.rum.session.id)
-    | filter characteristics.has_navigation == true or characteristics.has_page_summary == true or characteristics.has_view_summary == true${userActionFilter}
+    | filter characteristics.has_navigation == true or characteristics.has_page_summary == true or characteristics.has_view_summary == true${userActionFilter}${userInteractionFilter}
     | fieldsAdd ${actionInstanceField}frontend_id = dt.rum.application.entity,
     frontend = entityName(dt.rum.application.entity, type:"dt.entity.application"),
     step_type_field = if(
@@ -160,7 +164,7 @@ ${sessionFilters}| fields session_id = dt.rum.session.id
         else: if(characteristics.has_view_summary == true,
             null,
             else: if(characteristics.has_user_interaction == true,
-                "interaction.type",
+                "interaction.name",
                 else: null))),
     step_type = if(
         characteristics.has_navigation == true or characteristics.has_page_summary == true,
@@ -168,10 +172,10 @@ ${sessionFilters}| fields session_id = dt.rum.session.id
         else: if(characteristics.has_view_summary == true,
             null,
             else: if(characteristics.has_user_interaction == true,
-                interaction.type,
+                interaction.name,
                 else: null))),
     step_view_name = if(
-        characteristics.has_user_interaction == true and interaction.type == "click",
+        characteristics.has_user_interaction == true and interaction.name == "click",
         view.name,
         else: null),
     step_name = if(
@@ -181,7 +185,9 @@ ${sessionFilters}| fields session_id = dt.rum.session.id
             view.name,
             else: if(characteristics.has_user_action,
                 ${userActionStepName},
-                else: null)))
+                else: if(characteristics.has_user_interaction == true,
+                    ui_element.name,
+                    else: null))))
     | filter isNotNull(step_name)
     | filter isNotNull(start_time)
     | sort frontend_id, dt.rum.session.id, start_time
@@ -252,6 +258,8 @@ export const Sankey = () => {
   const [topPathLimit, setTopPathLimit] = useState(10);
   const [includeUserActions, setIncludeUserActions] =
     useState(false);
+  const [includeUserInteractions, setIncludeUserInteractions] =
+    useState(false);
   const [useUrlPathForUserActions, setUseUrlPathForUserActions] =
     useState(false);
   const [fetchStopped, setFetchStopped] = useState(false);
@@ -274,7 +282,9 @@ export const Sankey = () => {
     selectedFrontend,
     selectedSessionId,
     timeframe,
+    maxSteps,
     includeUserActions,
+    includeUserInteractions,
     useUrlPathForUserActions,
     sessionFacetFilters,
     queryLimitInputs,
@@ -287,7 +297,9 @@ export const Sankey = () => {
   const hasUnappliedJourneyChanges =
     JSON.stringify({
       selectedSessionId,
+      maxSteps,
       includeUserActions,
+      includeUserInteractions,
       useUrlPathForUserActions,
       sessionFacetFilters,
       queryLimitInputs,
@@ -297,7 +309,9 @@ export const Sankey = () => {
     }) !==
     JSON.stringify({
       selectedSessionId: appliedSettings.selectedSessionId,
+      maxSteps: appliedSettings.maxSteps,
       includeUserActions: appliedSettings.includeUserActions,
+      includeUserInteractions: appliedSettings.includeUserInteractions,
       useUrlPathForUserActions: appliedSettings.useUrlPathForUserActions,
       sessionFacetFilters: appliedSettings.sessionFacetFilters,
       queryLimitInputs: appliedSettings.queryLimitInputs,
@@ -368,6 +382,7 @@ export const Sankey = () => {
         appliedSettings.selectedFrontend || allFrontends,
         appliedSettings.selectedSessionId,
         appliedSettings.includeUserActions,
+        appliedSettings.includeUserInteractions,
         appliedSettings.useUrlPathForUserActions,
         appliedSettings.samplingEnabled ? appliedSettings.samplingRatio : 1,
         scanLimitGBytes ?? 100,
@@ -432,7 +447,9 @@ export const Sankey = () => {
       selectedFrontend,
       selectedSessionId,
       timeframe,
+      maxSteps,
       includeUserActions,
+      includeUserInteractions,
       useUrlPathForUserActions,
       sessionFacetFilters,
       queryLimitInputs,
@@ -461,6 +478,7 @@ export const Sankey = () => {
       nextSettings.selectedFrontend || allFrontends,
       nextSettings.selectedSessionId,
       nextSettings.includeUserActions,
+      nextSettings.includeUserInteractions,
       nextSettings.useUrlPathForUserActions,
       nextSettings.samplingEnabled ? nextSettings.samplingRatio : 1,
       nextScanLimitGBytes ?? 100,
@@ -501,6 +519,7 @@ export const Sankey = () => {
     appliedSettings,
     hasUnappliedJourneyChanges,
     includeUserActions,
+    includeUserInteractions,
     journeyQuery,
     journeyTimeframeOptions,
     queryLimitInputs,
@@ -513,6 +532,7 @@ export const Sankey = () => {
     sessionFacetFilters,
     shouldLoadJourneys,
     timeframe,
+    maxSteps,
     topPathLimit,
     useUrlPathForUserActions,
   ]);
@@ -662,14 +682,14 @@ export const Sankey = () => {
   const journeyData = useMemo(
     () =>
       transformCustomerJourneys(sessionRecords, {
-        maxSteps,
+        maxSteps: appliedSettings.maxSteps,
         collapseConsecutiveDuplicates,
         maxJourneys: appliedSettings.topPathLimit,
       }),
     [
+      appliedSettings.maxSteps,
       appliedSettings.topPathLimit,
       collapseConsecutiveDuplicates,
-      maxSteps,
       sessionRecords,
     ],
   );
@@ -745,7 +765,10 @@ export const Sankey = () => {
           </Paragraph>
           {edge?.eventTypes.map(({ field, value }) => (
             <Paragraph key={`${field}:${value}`}>
-              <strong>Event type:</strong> {field} = {value}
+              <strong>
+                {field === "interaction.name" ? "Action type" : "Event type"}:
+              </strong>{" "}
+              {field === "interaction.name" ? value : `${field} = ${value}`}
             </Paragraph>
           ))}
           {edge?.clickViewNames.map((viewName) => (
@@ -817,7 +840,7 @@ export const Sankey = () => {
       <Flex flexDirection="row" alignItems="center" gap={8}>
         <Paragraph>
           Explore the most common complete journeys built from recorded RUM
-          page, view, and user-action steps.
+          page, view, user-action, and user-interaction steps.
         </Paragraph>
         <InformationOverlay
           color="primary"
@@ -827,11 +850,13 @@ export const Sankey = () => {
             Each event becomes at most one step. Navigation and page-summary
             events use page.url.path; view-summary events use view.name; and
             user-action events use user_action.name when Include user actions
-            is enabled, unless Use URL path for user actions is enabled, in
-            which case they use url.path. Navigation and page/view summary
-            events remain included either way. Events without a step name or
-            start time are omitted, and the remaining steps are ordered by
-            start time.
+            is enabled, falling back to "Click on" plus ui_element.name when
+            the action name is null. Include user interactions adds steps named
+            from ui_element.name, with clicks prefixed by "Click on". Use URL
+            path for user actions instead selects url.path. Navigation and
+            page/view summary events remain included either way. Events without
+            a step name or start time are omitted, and the remaining steps are
+            ordered by start time.
           </InformationOverlay.Content>
         </InformationOverlay>
       </Flex>
@@ -872,6 +897,13 @@ export const Sankey = () => {
                 onChange={setIncludeUserActions}
               >
                 Include user actions
+              </Switch>
+              <Switch
+                name="include-user-interactions"
+                value={includeUserInteractions}
+                onChange={setIncludeUserInteractions}
+              >
+                Include user interactions
               </Switch>
               <Switch
                 name="user-action-url-path"
